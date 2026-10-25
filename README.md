@@ -109,7 +109,12 @@ Nhiều app ngân hàng Việt Nam từ chối chạy khi có dịch vụ trợ 
   - Đo bằng `scripts/idlecost.sh` trên emulator (bản 1.4, nút đang bật, rảnh 120 s): 0 ms CPU, 0 khung hình vẽ lại, 0 wakelock, 0 alarm, 0 job; RAM khoảng 17.6 MB.
   - Sau khi mở màn hình Settings, RAM lên khoảng 28 MB. Phần tăng thêm chủ yếu là mã chương trình được map từ file (hệ thống có thể thu hồi bất cứ lúc nào) và cache vẽ giao diện; Java heap chỉ khoảng 2 MB.
   - Chi phí còn lại là một lớp hiển thị nhỏ mà hệ thống phải ghép lên màn hình, không đáng kể.
-- **Ẩn khỏi ảnh chụp:** mặc định, khi bấm nút app vẽ một khung hình trống. Nó dùng `AttachedSurfaceControl.applyTransactionOnDraw` kèm `addTransactionCommittedListener` (API 33+), và chỉ gọi CTS sau khi SurfaceFlinger xác nhận khung hình đó đã được áp dụng. Thường mất khoảng 1–2 khung hình; nếu sau 200 ms vẫn chưa có xác nhận thì vẫn gọi. Bản 1.2 chỉ chờ cố định 2 khung hình sau khi đặt window alpha = 0, và trên emulator CTS vẫn chụp dính nút; bản 1.3 đã kiểm chứng ảnh CTS chụp không còn nút. Sau thời gian *Hiện lại nút sau khi bấm* (mặc định 3 s), nút mới hiện lại. Nếu lúc đó CTS vẫn đang mở, nút sẽ nằm đè lên giao diện CTS; tăng thời gian này nếu thấy vướng.
+- **Ẩn khỏi ảnh chụp:** mặc định, khi bấm nút app vẽ một khung hình trống. Nó dùng `AttachedSurfaceControl.applyTransactionOnDraw` kèm `addTransactionCommittedListener` (API 33+), và chỉ gọi CTS sau khi SurfaceFlinger xác nhận khung hình đó đã được áp dụng. Thường mất khoảng 1–2 khung hình; nếu sau 200 ms vẫn chưa có xác nhận thì vẫn gọi. Bản 1.2 chỉ chờ cố định 2 khung hình sau khi đặt window alpha = 0, và trên emulator CTS vẫn chụp dính nút; bản 1.3 đã kiểm chứng ảnh CTS chụp không còn nút. Sau thời gian *Hiện lại nút sau khi bấm* (mặc định 3 s), nút mới hiện lại. Nếu lúc đó CTS vẫn đang mở, nút sẽ nằm đè lên giao diện CTS; tăng thời gian này, hoặc bật *Hiện lại nút khi CTS đóng*.
+  - **Hiện lại nút khi CTS đóng** (mặc định bật, nhưng chỉ có tác dụng khi đã cấp quyền bên dưới): nút ẩn suốt lúc CTS mở và hiện lại ngay khi CTS đóng. CTS chạy như một activity của Google app (`LensientActivity`, mở qua `GoogleAppGatewayActivity`). App đọc sự kiện activity của hệ thống (`UsageStatsManager.queryEvents`) để thấy activity đó được mở rồi bị đóng, nên cần quyền *Truy cập dữ liệu sử dụng* (Usage access) do bạn tự cấp trong Cài đặt. Không có API báo sự kiện này cho app thường, nên app kiểm tra 4 lần/giây, nhưng chỉ trong lúc nút đang ẩn; khi rảnh vẫn không có timer nào. Nếu sau 8 s không thấy CTS mở (gọi lỗi, ROM khác), hoặc CTS mở quá 10 phút, nút vẫn hiện lại. Khi chưa có quyền, app dùng thời gian cố định như cũ.
+    - Đã kiểm thử trên emulator API 37: CTS mở 7 s rồi đóng bằng Back (nút ẩn suốt, hiện lại ngay khi hiệu ứng đóng của CTS kết thúc); CTS mở trên chính Google app; bấm một kết quả mở sang Chrome (nút hiện lại khi Chrome lên). Thu hồi quyền thì quay về thời gian cố định.
+    - Nếu từ CTS bạn mở một trang ngay trong Google app, app coi như CTS vẫn mở và nút chờ tới khi bạn rời Google app.
+    - Không dùng thanh trạng thái/điều hướng để nhận biết được, vì chúng vẫn hiện khi CTS mở.
+  - Nếu gọi CTS thất bại, nút hiện lại ngay (không chờ).
 - **Tự bật lại** sau khi khởi động lại máy hoặc cập nhật app, nếu lần trước bạn để nút bật. Trên OriginOS cần bật *Tự khởi động* cho CTS Fast thì tính năng này mới chạy.
   - Nếu hệ thống buộc dừng app (force-stop, OriginOS dọn dẹp), nút sẽ tự bật lại vào lần tới bạn mở CTS bằng icon hoặc tile, hoặc mở Settings. Lúc đó app đang ở foreground nên Android cho phép khởi động lại service.
   - Từ Android 15, hệ thống gửi lại `BOOT_COMPLETED` khi app vừa bị buộc dừng được mở lại. App cũng thử bật lại nút từ tín hiệu này, nhưng đôi khi Android không cho; app chỉ ghi một dòng cảnh báo rồi chờ lần mở tiếp theo.
@@ -205,7 +210,7 @@ Màn hình Settings dựng theo kiểu cài đặt hệ thống OriginOS. Trang 
 
 | Mục | Nội dung |
 |---|---|
-| **Nút nổi** | Bật/tắt và quyền; giao diện (kiểu nút, xem trước, kích thước, độ đậm, đặt lại vị trí); hành vi (ẩn khỏi ảnh chụp, thời gian hiện lại, tự bật sau khi khởi động) |
+| **Nút nổi** | Bật/tắt và quyền; giao diện (kiểu nút, xem trước, kích thước, độ đậm, đặt lại vị trí); hành vi (ẩn khỏi ảnh chụp, hiện lại khi CTS đóng hoặc sau thời gian cố định, tự bật sau khi khởi động) |
 | **Trợ lý & Google app** | Trợ lý mặc định, tình trạng Google app, các nút mở cài đặt tương ứng |
 | **Khi gọi CTS** | Rung, delay khi mở app, delay của tile |
 | **Trợ năng & chạy nền** | Dịch vụ trợ năng (không bắt buộc), tối ưu pin |

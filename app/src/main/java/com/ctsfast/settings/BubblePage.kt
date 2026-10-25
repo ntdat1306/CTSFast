@@ -70,7 +70,7 @@ import kotlin.math.roundToInt
 internal fun LazyListScope.bubblePage(refreshTick: Int) {
     item { BubblePowerCard(refreshTick) }
     item { BubbleLookCard() }
-    item { BubbleBehaviourCard() }
+    item { BubbleBehaviourCard(refreshTick) }
     item {
         Section("Lưu ý") {
             Hint(
@@ -325,7 +325,7 @@ private fun DrawScope.drawBubbleShape(center: Offset, d: Float, radius: Float, f
 }
 
 @Composable
-private fun BubbleBehaviourCard() {
+private fun BubbleBehaviourCard(refreshTick: Int) {
     val context = LocalContext.current
     val prefs = remember { TriggerConfig.prefs(context) }
     var hideCapture by remember {
@@ -333,6 +333,20 @@ private fun BubbleBehaviourCard() {
     }
     var restoreMs by remember {
         mutableFloatStateOf(prefs.getInt(BubbleSettings.KEY_RESTORE_MS, BubbleSettings.DEFAULT_RESTORE_MS).toFloat())
+    }
+    var restoreOnClose by remember {
+        mutableStateOf(prefs.getBoolean(BubbleSettings.KEY_RESTORE_ON_CTS_CLOSE, BubbleSettings.DEFAULT_RESTORE_ON_CTS_CLOSE))
+    }
+    val usageAccess = remember(refreshTick) { SystemChecks.usageAccessGranted(context) }
+    var pendingUsageAccess by remember { mutableStateOf(false) }
+
+    // Coming back from the Usage access screen: turn on what the switch asked for, if it was granted.
+    LaunchedEffect(refreshTick) {
+        if (pendingUsageAccess && usageAccess) {
+            pendingUsageAccess = false
+            restoreOnClose = true
+            prefs.edit().putBoolean(BubbleSettings.KEY_RESTORE_ON_CTS_CLOSE, true).apply()
+        }
     }
     var startOnBoot by remember {
         mutableStateOf(prefs.getBoolean(BubbleSettings.KEY_START_ON_BOOT, BubbleSettings.DEFAULT_START_ON_BOOT))
@@ -349,12 +363,43 @@ private fun BubbleBehaviourCard() {
             },
         )
         if (hideCapture) {
-            SliderRow(
-                "Hiện lại nút sau khi bấm", "%.1f s".format(restoreMs / 1000f), restoreMs, BubbleSettings.RESTORE_RANGE,
-                step = 100f,
-                onChange = { restoreMs = it },
-                onDone = { prefs.edit().putInt(BubbleSettings.KEY_RESTORE_MS, restoreMs.roundToInt()).apply() },
+            SwitchRow(
+                title = "Hiện lại nút khi CTS đóng",
+                subtitle = when {
+                    !restoreOnClose -> "Tắt: hiện lại sau thời gian cố định bên dưới"
+                    usageAccess -> "Nút ẩn suốt lúc CTS mở, hiện lại ngay khi CTS đóng"
+                    else -> "Chưa có quyền Truy cập dữ liệu sử dụng — đang dùng thời gian cố định"
+                },
+                checked = restoreOnClose,
+                onChange = { wanted ->
+                    if (wanted && !usageAccess) {
+                        pendingUsageAccess = true
+                        SystemChecks.openUsageAccessSettings(context)
+                    } else {
+                        restoreOnClose = wanted
+                        prefs.edit().putBoolean(BubbleSettings.KEY_RESTORE_ON_CTS_CLOSE, wanted).apply()
+                    }
+                },
             )
+            if (restoreOnClose) {
+                StatusLine("Quyền truy cập dữ liệu sử dụng", if (usageAccess) "đã cấp" else "chưa cấp", usageAccess)
+                if (!usageAccess) {
+                    OutlinedButton(onClick = { SystemChecks.openUsageAccessSettings(context) }) { Text("Cấp quyền") }
+                }
+                Hint(
+                    "CTS chạy như một màn hình của Google app; quyền này cho app biết khi nào màn hình đó đóng. " +
+                        "App chỉ kiểm tra trong lúc nút đang ẩn (4 lần/giây), không theo dõi gì khi rảnh. " +
+                        "Nếu sau 8 giây không thấy CTS mở, nút cũng hiện lại."
+                )
+            }
+            if (!restoreOnClose || !usageAccess) {
+                SliderRow(
+                    "Hiện lại nút sau khi bấm", "%.1f s".format(restoreMs / 1000f), restoreMs, BubbleSettings.RESTORE_RANGE,
+                    step = 100f,
+                    onChange = { restoreMs = it },
+                    onDone = { prefs.edit().putInt(BubbleSettings.KEY_RESTORE_MS, restoreMs.roundToInt()).apply() },
+                )
+            }
         }
         SwitchRow(
             title = "Tự bật lại sau khi khởi động máy",

@@ -31,6 +31,7 @@ import android.view.ViewConfiguration
 import android.view.WindowManager
 import com.ctsfast.R
 import com.ctsfast.diagnostics.ProcessClock
+import com.ctsfast.diagnostics.SystemChecks
 import com.ctsfast.entry.TriggerRunner
 import com.ctsfast.settings.SettingsActivity
 import com.ctsfast.settings.SettingsPage
@@ -68,6 +69,8 @@ class FloatingButtonService : Service() {
         view?.contentHidden = false
         setHidden(false)
     }
+
+    private val ctsWatcher by lazy { CtsCloseWatcher(this, handler) { restore.run() } }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -251,6 +254,7 @@ class FloatingButtonService : Service() {
     private fun onTap() {
         val t0 = SystemClock.uptimeMillis()
         handler.removeCallbacks(restore)
+        ctsWatcher.cancel()
         if (!settings.hideFromCapture) {
             fire(t0)
             return
@@ -291,8 +295,17 @@ class FloatingButtonService : Service() {
     private fun fire(t0: Long) {
         val config = TriggerConfig.load(this)
         val shot = TriggerRunner.fire(TriggerSource.BUBBLE, config, 0, t0)
-        if (settings.hideFromCapture) handler.postDelayed(restore, settings.restoreMs.toLong())
+        if (settings.hideFromCapture) scheduleRestore(shot.outcome.success)
         TriggerRunner.report(this, shot, config)
+    }
+
+    private fun scheduleRestore(triggered: Boolean) {
+        when {
+            // Nothing will open, so there is nothing to keep the button out of.
+            !triggered -> restore.run()
+            settings.restoreOnCtsClose && SystemChecks.usageAccessGranted(this) -> ctsWatcher.start()
+            else -> handler.postDelayed(restore, settings.restoreMs.toLong())
+        }
     }
 
     private fun openSettings() {

@@ -26,6 +26,8 @@ data class BubbleSettings(
     val hideFromCapture: Boolean,
     /** How long the button stays hidden after a tap. */
     val restoreMs: Int,
+    /** Bring the button back when CTS closes instead of after [restoreMs]; needs Usage access. */
+    val restoreOnCtsClose: Boolean,
     val startOnBoot: Boolean,
     /** Circle style only: corner radius as % of half the size (100 = circle, 0 = square). */
     val cornerPct: Int,
@@ -42,6 +44,7 @@ data class BubbleSettings(
         const val KEY_OPACITY = "bubble_opacity_pct"
         const val KEY_HIDE_CAPTURE = "bubble_hide_capture"
         const val KEY_RESTORE_MS = "bubble_restore_ms"
+        const val KEY_RESTORE_ON_CTS_CLOSE = "bubble_restore_on_cts_close"
         const val KEY_START_ON_BOOT = "bubble_start_on_boot"
         const val KEY_CORNER = "bubble_corner_pct"
         const val KEY_EDGE_HIDE = "bubble_edge_hide_pct"
@@ -101,6 +104,8 @@ data class BubbleSettings(
         const val DEFAULT_OPACITY = 60
         const val DEFAULT_HIDE_CAPTURE = true
         const val DEFAULT_RESTORE_MS = 3000
+        /** On by default; without Usage access the button simply keeps using [restoreMs]. */
+        const val DEFAULT_RESTORE_ON_CTS_CLOSE = true
         const val DEFAULT_START_ON_BOOT = true
         const val DEFAULT_CORNER = 100
         const val DEFAULT_EDGE_HIDE = 0
@@ -114,7 +119,7 @@ data class BubbleSettings(
         /** Keys whose change must reload settings in a running button. */
         val LIVE_KEYS = setOf(
             KEY_STYLE, KEY_COLOR, KEY_SIDE, KEY_Y, KEY_SIZE, KEY_OPACITY, KEY_HIDE_CAPTURE, KEY_RESTORE_MS,
-            KEY_CORNER, KEY_EDGE_HIDE,
+            KEY_RESTORE_ON_CTS_CLOSE, KEY_CORNER, KEY_EDGE_HIDE,
         )
 
         fun load(context: Context): BubbleSettings {
@@ -128,6 +133,7 @@ data class BubbleSettings(
                 idleOpacityPct = p.getInt(KEY_OPACITY, DEFAULT_OPACITY).coerceIn(OPACITY_RANGE),
                 hideFromCapture = p.getBoolean(KEY_HIDE_CAPTURE, DEFAULT_HIDE_CAPTURE),
                 restoreMs = p.getInt(KEY_RESTORE_MS, DEFAULT_RESTORE_MS).coerceIn(RESTORE_RANGE),
+                restoreOnCtsClose = p.getBoolean(KEY_RESTORE_ON_CTS_CLOSE, DEFAULT_RESTORE_ON_CTS_CLOSE),
                 startOnBoot = p.getBoolean(KEY_START_ON_BOOT, DEFAULT_START_ON_BOOT),
                 cornerPct = p.getInt(KEY_CORNER, DEFAULT_CORNER).coerceIn(CORNER_RANGE),
                 edgeHidePct = p.getInt(KEY_EDGE_HIDE, DEFAULT_EDGE_HIDE).coerceIn(EDGE_HIDE_RANGE),
