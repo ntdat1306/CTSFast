@@ -177,6 +177,12 @@ object Bubble {
 
     fun stop(context: Context) {
         TriggerConfig.prefs(context).edit().putBoolean(BubbleSettings.KEY_ENABLED, false).apply()
-        context.stopService(Intent(context, FloatingButtonService::class.java))
+        // Stopping a service started with startForegroundService() before it has called
+        // startForeground() makes Android kill the whole app (ForegroundServiceDidNotStartInTimeException),
+        // e.g. a toggle right after an app update while the button is still starting. Such a service
+        // sees the switch off and stops itself as soon as it is in the foreground instead.
+        if (FloatingButtonService.inForeground) {
+            context.stopService(Intent(context, FloatingButtonService::class.java))
+        }
     }
 }

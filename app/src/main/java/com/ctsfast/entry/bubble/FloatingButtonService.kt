@@ -100,6 +100,13 @@ class FloatingButtonService : Service() {
             return START_NOT_STICKY
         }
         startForegroundWithNotification()
+        inForeground = true
+        if (!Bubble.isEnabled(this)) {
+            // Turned off while still starting (see Bubble.stop): stopping is safe now that
+            // startForeground() is done. A later start, if any, keeps it running.
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         if (!Bubble.canDrawOverlays(this)) {
             Log.w(TAG, "overlay permission missing, stopping floating button")
             stopSelf()
@@ -111,6 +118,7 @@ class FloatingButtonService : Service() {
 
     override fun onDestroy() {
         running = false
+        inForeground = false
         handler.removeCallbacksAndMessages(null)
         TriggerConfig.prefs(this).unregisterOnSharedPreferenceChangeListener(prefsListener)
         view?.let {
@@ -615,6 +623,11 @@ class FloatingButtonService : Service() {
 
         @Volatile
         var running = false
+            private set
+
+        /** startForeground() has been called: from here on stopService() cannot crash the app. */
+        @Volatile
+        var inForeground = false
             private set
     }
 }
