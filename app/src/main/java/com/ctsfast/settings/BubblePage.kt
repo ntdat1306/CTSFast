@@ -161,7 +161,7 @@ private fun BubbleLookCard() {
     val fill = BubbleSettings.resolveColor(context, colorChoice)
 
     Section("Giao diện", "Thay đổi áp dụng ngay cho nút đang hiện") {
-        val styles = listOf(BubbleSettings.STYLE_EDGE to "Thanh mép", BubbleSettings.STYLE_CIRCLE to "Bong bóng tròn")
+        val styles = listOf(BubbleSettings.STYLE_EDGE to "Thanh mép", BubbleSettings.STYLE_CIRCLE to "Bong bóng")
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             styles.forEachIndexed { index, (value, label) ->
                 SegmentedButton(

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -73,6 +74,8 @@ fun SettingsScreen(
     onTestTrigger: () -> Unit,
 ) {
     BackHandler(enabled = page != null) { onNavigate(null) }
+    // Saveable, so it also survives rotation / process recreation.
+    val homeListState = rememberLazyListState()
     Scaffold(
         topBar = {
             TopAppBar(
@@ -87,9 +90,12 @@ fun SettingsScreen(
             )
         },
     ) { padding ->
-        // key(): every page gets its own scroll position.
         key(page) {
+            // The home list keeps its scroll position across visits to sub-pages (homeListState lives
+            // outside key()); each sub-page starts from the top every time it is opened.
+            val listState = if (page == null) homeListState else rememberLazyListState()
             LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize().padding(padding),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),

@@ -90,7 +90,7 @@ Nhiều app ngân hàng Việt Nam từ chối chạy khi có dịch vụ trợ 
 - **Bật:** Settings → *Nút nổi* → *Bật nút nổi*. Lần đầu app sẽ mở trang cấp quyền *Hiển thị trên ứng dụng khác* và hỏi quyền thông báo.
 - **Kiểu nút** (Settings → tab *Nút nổi* → *Giao diện*, có ô xem trước):
   - *Thanh mép*: một thanh mảnh ở mép màn hình.
-  - *Bong bóng tròn*: nút tròn to kiểu Messenger, có bóng đổ, dễ bấm hơn.
+  - *Bong bóng*: nút to kiểu Messenger (bo góc chỉnh được), có bóng đổ, dễ bấm hơn.
 - **Bo góc** (chỉ kiểu bong bóng, 0–100%, mặc định 100%): 100% là hình tròn, giảm dần thành vuông bo góc, 0% là vuông.
 - **Ẩn vào mép** (chỉ kiểu bong bóng, 0–60%, mặc định 0%): phần trăm bong bóng nằm khuất ra ngoài cạnh màn hình, để nút chiếm ít diện tích hơn. 0% là nằm sát mép. Cách tính đối xứng tuyệt đối cho mép trái và mép phải: lượng đẩy ra ngoài bằng lề bóng đổ cộng với phần trăm × đường kính. Đã kiểm tra trên emulator: ở 30%, khung cửa sổ là `[969…1137]` khi ở mép phải và `[-57…111]` khi ở mép trái, đúng như tính tay. Phần còn lộ ra vẫn bấm được. Ô xem trước vẽ bong bóng ở cả hai mép.
 - **Màu nút:** mặc định là xanh Google. Có thêm 8 màu có sẵn (đen, trắng, đỏ, cam, xanh lá, xanh ngọc, tím, hồng), và tuỳ chọn *Theo hệ thống* (Android 12+) lấy màu nhấn Material You của theme máy, tự đổi khi đổi hình nền hoặc theme. Với màu sáng như trắng, biểu tượng và viền tự chuyển sang màu tối để vẫn nhìn rõ.

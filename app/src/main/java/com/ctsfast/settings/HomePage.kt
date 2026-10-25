@@ -117,7 +117,7 @@ private fun HomeMenu(refreshTick: Int, onNavigate: (SettingsPage?) -> Unit) {
     val a11y = remember(refreshTick) { SystemChecks.accessibilityServiceEnabled(context) }
     val historyCount = remember(refreshTick) { TriggerHistory.load(context).size }
 
-    val styleName = if (bubble.style == BubbleSettings.STYLE_CIRCLE) "Bong bóng tròn" else "Thanh mép"
+    val styleName = if (bubble.style == BubbleSettings.STYLE_CIRCLE) "Bong bóng" else "Thanh mép"
     // Two groups like the system settings list: everyday settings, then history/help/advanced.
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
     MenuGroup(
