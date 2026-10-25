@@ -58,6 +58,13 @@ class BubbleTileService : TileService() {
             refresh(running = false)
             return
         }
+        // First try starting it right here, so the panel stays open. Bubble.start returns false if
+        // the overlay permission is missing or the system refuses a foreground-service start from
+        // this context; only then fall back to an invisible activity (which collapses the panel).
+        if (Bubble.start(this)) {
+            refresh(running = true)
+            return
+        }
         val intent = Intent(this, BubbleToggleActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startActivityAndCollapse(PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE))

@@ -4,6 +4,7 @@ package com.ctsfast.settings
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -61,6 +62,7 @@ import com.ctsfast.R
 import com.ctsfast.diagnostics.SystemChecks
 import com.ctsfast.entry.bubble.Bubble
 import com.ctsfast.entry.bubble.BubbleSettings
+import com.ctsfast.entry.bubble.QsTiles
 import com.ctsfast.trigger.TriggerConfig
 import kotlin.math.roundToInt
 
@@ -130,8 +132,15 @@ private fun BubblePowerCard(refreshTick: Int) {
         }
         Hint(
             "Khi bật, nút không chạy timer hay quét gì, chỉ giữ app trong bộ nhớ; tắt là giải phóng hoàn toàn. " +
-                "Bật/tắt nhanh: nút \"Tắt\" trên thông báo, tile \"Nút nổi CTS\", hoặc giữ icon app → \"Bật/tắt nút nổi\"."
+                "Bật/tắt nhanh: nút \"Tắt\" trên thông báo, ô \"Nút nổi CTS\" trong Trung tâm điều khiển, hoặc giữ icon app → \"Bật/tắt nút nổi\"."
         )
+        if (QsTiles.canRequestAdd) {
+            OutlinedButton(onClick = {
+                QsTiles.requestAddBubbleTile(context) { message ->
+                    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                }
+            }) { Text("Thêm ô bật/tắt vào Trung tâm điều khiển") }
+        }
     }
 }
 

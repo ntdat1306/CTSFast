@@ -100,7 +100,9 @@ Nhiều app ngân hàng Việt Nam từ chối chạy khi có dịch vụ trợ 
   - Kéo để di chuyển; khi thả, nút tự hít vào mép gần nhất.
 - **Tắt khi không dùng (đỡ pin):**
   - nút *Tắt* trên thông báo;
-  - tile *Nút nổi CTS* trong Quick Settings (bật/tắt);
+  - ô *Nút nổi CTS* trong Quick Settings / Trung tâm điều khiển: bấm để bật hoặc tắt. Khi bật, app thử khởi động nút ngay tại chỗ (bảng điều khiển vẫn mở); chỉ khi hệ thống không cho thì mới qua một màn hình ẩn (bảng điều khiển sẽ thu lại).
+    - Thêm ô nhanh: Settings → *Nút nổi* → *Thêm ô bật/tắt vào Trung tâm điều khiển*. Nút này dùng `StatusBarManager.requestAddTileService` (Android 13+); hệ thống hiện hộp thoại "Thêm ô?" và bạn chỉ cần đồng ý.
+    - Nếu ROM không hỗ trợ hộp thoại này: mở Trung tâm điều khiển → biểu tượng bút (chỉnh sửa) → tìm ô *Nút nổi CTS* (hoặc *Circle to Search*) rồi kéo lên. Trên OriginOS, ô của app bên thứ ba có thể nằm ở cuối danh sách; nếu không thấy, hãy mở app một lần hoặc khởi động lại máy.
   - giữ icon app → *Bật/tắt nút nổi*;
   - công tắc trong Settings.
 - **Pin:** khi bật, app chạy một foreground service nhưng không có timer, không quét, không giữ wakelock; nó chỉ giữ app trong bộ nhớ. Android bắt buộc service này phải có một thông báo thường trực. Tắt nút là giải phóng hoàn toàn.
