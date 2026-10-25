@@ -1,0 +1,27 @@
+# ART profile for the trigger hot path (cold start of TriggerActivity and the accessibility service).
+# Packaged into the APK by AGP; installed by ProfileInstaller (run from SettingsActivity) or used by
+# `adb shell cmd package compile -m speed-profile -f com.ctsfast`.
+HSPLcom/ctsfast/CtsApp;->**(**)**
+Lcom/ctsfast/CtsApp;
+HSPLcom/ctsfast/entry/TriggerActivity;->**(**)**
+Lcom/ctsfast/entry/TriggerActivity;
+HSPLcom/ctsfast/entry/TriggerRunner;->**(**)**
+Lcom/ctsfast/entry/TriggerRunner;
+HSPLcom/ctsfast/entry/Shot;->**(**)**
+Lcom/ctsfast/entry/Shot;
+HSPLcom/ctsfast/entry/TriggerAccessibilityService**;->**(**)**
+Lcom/ctsfast/entry/TriggerAccessibilityService**;
+HSPLcom/ctsfast/entry/bubble/**;->**(**)**
+Lcom/ctsfast/entry/bubble/**;
+HSPLcom/ctsfast/entry/CtsTileService;->**(**)**
+Lcom/ctsfast/entry/CtsTileService;
+HSPLcom/ctsfast/trigger/**;->**(**)**
+Lcom/ctsfast/trigger/**;
+HSPLcom/ctsfast/diagnostics/ProcessClock;->**(**)**
+Lcom/ctsfast/diagnostics/ProcessClock;
+HSPLcom/ctsfast/diagnostics/TriggerHistory;->**(**)**
+Lcom/ctsfast/diagnostics/TriggerHistory;
+HSPLcom/ctsfast/diagnostics/TriggerRecord;->**(**)**
+Lcom/ctsfast/diagnostics/TriggerRecord;
+HSPLorg/lsposed/hiddenapibypass/**;->**(**)**
+Lorg/lsposed/hiddenapibypass/**;

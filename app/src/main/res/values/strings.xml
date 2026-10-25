@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">CTS Fast</string>
+    <string name="settings_title">CTS Fast – Cài đặt</string>
+    <string name="tile_label">Circle to Search</string>
+    <string name="a11y_label">CTS Fast</string>
+    <string name="a11y_description">Mở Circle to Search ngay từ nút trợ năng hoặc phím tắt trợ năng, không cần mở app. Dịch vụ không đọc nội dung màn hình và không theo dõi sự kiện nào; nó chỉ giữ cho app luôn sẵn sàng để mở CTS nhanh hơn.</string>
+    <string name="a11y_summary">Mở Circle to Search bằng nút/phím tắt trợ năng</string>
+    <string name="shortcut_settings_short">Cài đặt</string>
+    <string name="shortcut_settings_long">Cài đặt &amp; chẩn đoán</string>
+    <string name="bubble_tile_label">Nút nổi CTS</string>
+    <string name="shortcut_bubble_short">Bật/tắt nút nổi</string>
+    <string name="shortcut_bubble_long">Bật/tắt nút nổi CTS</string>
+</resources>

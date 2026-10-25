@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- No accessibilityEventTypes on purpose: 0 = subscribe to nothing, onAccessibilityEvent never fires.
+     flagRequestAccessibilityButton routes both the on-screen button and the system accessibility
+     shortcut (volume keys) to AccessibilityButtonCallback.onClicked. -->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagRequestAccessibilityButton"
+    android:canRetrieveWindowContent="false"
+    android:description="@string/a11y_description"
+    android:notificationTimeout="0"
+    android:settingsActivity="com.ctsfast.settings.SettingsActivity"
+    android:summary="@string/a11y_summary" />

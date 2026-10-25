@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Monochrome copy of ic_launcher_foreground for themed icons (Android 13+): only the alpha
+     matters, the launcher tints it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="0.62"
+        android:scaleY="0.62"
+        android:translateX="23"
+        android:translateY="23">
+        <path
+            android:fillColor="#FF000000"
+            android:pathData="m42.237,20.749c11.844,0 21.48,9.638 21.48,21.486v-0.88h10.731c-0.46,-17.074 -14.256,-30.871 -31.332,-31.332v10.726z" />
+        <path
+            android:fillColor="#FF000000"
+            android:pathData="M90.013,82.397L82.411,89.999L56.685,64.273L64.288,56.671Z" />
+        <path
+            android:fillColor="#FF000000"
+            android:pathData="m74.448,41.354h-10.731v0.88c-0.001,11.846 -9.637,21.483 -21.482,21.483h0.88v10.731c17.074,-0.46 30.871,-14.258 31.332,-31.334 0.008,-0.293 0.022,-0.584 0.022,-0.878v-0.002,-0.878h-0.021z" />
+        <path
+            android:fillColor="#FF000000"
+            android:pathData="m42.235,63.717c-11.844,-0.001 -21.481,-9.638 -21.482,-21.482v0.878l-0.88,0.002h-9.85c0.462,17.074 14.259,30.87 31.332,31.332 0.293,0.008 0.585,0.022 0.88,0.022h0.002,0.878v-0.022,-10.73z" />
+        <path
+            android:fillColor="#FF000000"
+            android:pathData="m20.753,43.113v-0.878,-0.002c0,-11.845 9.637,-21.483 21.482,-21.484h0.002,0.878v-10.727,-0.022h-0.88c-0.295,0 -0.587,0.014 -0.88,0.022 -17.075,0.463 -30.871,14.258 -31.333,31.332 -0.008,0.294 -0.022,0.586 -0.022,0.881v0.88h0.022,9.85z" />
+    </group>
+</vector>

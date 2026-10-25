@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_settings"
+        android:shortcutId="settings"
+        android:shortcutLongLabel="@string/shortcut_settings_long"
+        android:shortcutShortLabel="@string/shortcut_settings_short">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.ctsfast.settings.SettingsActivity"
+            android:targetPackage="com.ctsfast" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_bubble"
+        android:shortcutId="toggle_bubble"
+        android:shortcutLongLabel="@string/shortcut_bubble_long"
+        android:shortcutShortLabel="@string/shortcut_bubble_short">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.ctsfast.entry.bubble.BubbleToggleActivity"
+            android:targetPackage="com.ctsfast" />
+    </shortcut>
+</shortcuts>
