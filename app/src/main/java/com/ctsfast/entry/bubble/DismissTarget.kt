@@ -1,0 +1,221 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package com.ctsfast.entry.bubble
+
+import android.animation.ArgbEvaluator
+import android.animation.ValueAnimator
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.Point
+import android.graphics.Shader
+import android.os.Build
+import android.util.Log
+import android.view.Gravity
+import android.view.View
+import android.view.WindowInsets
+import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
+import com.ctsfast.trigger.TAG
+import kotlin.math.roundToInt
+
+/**
+ * The "drop here to turn off" target shown at the bottom of the screen while the floating button is
+ * dragged, like Messenger chat heads: a dark scrim with a round X that grows and turns red when the
+ * button is pulled onto it.
+ *
+ * It has its own overlay window, added *before* the button's so the button is drawn on top of it
+ * (a window added mid-drag would cover the button, and re-adding the button would cancel the drag).
+ * Between drags its content is GONE, so the window has no surface and costs nothing. It is never
+ * touchable, and its window alpha stays at the 0.8 limit of Android 12+ untrusted-touch rules so
+ * taps on apps beneath are not blocked while it fades out.
+ */
+class DismissTarget(context: Context, private val wm: WindowManager) {
+    private val density = context.resources.displayMetrics.density
+    private val view = TargetView(context)
+    private val params = WindowManager.LayoutParams(
+        0, 0,
+        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+        PixelFormat.TRANSLUCENT,
+    ).apply {
+        gravity = Gravity.TOP or Gravity.START
+        layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        alpha = MAX_WINDOW_ALPHA
+        title = "CTSFastDismiss"
+    }
+    private var revealAnim: ValueAnimator? = null
+
+    /** False if the window could not be added; the button then simply cannot be dropped to close. */
+    var attached = false
+        private set
+    private var shown = false
+
+    /** Target centre in screen coordinates (the button's coordinate space), set by [show]. */
+    var centerX = 0f
+        private set
+    var centerY = 0f
+        private set
+
+    /** Circle diameter in px while the button is held on it (fully grown). */
+    val activeDiameter: Float get() = 2 * RADIUS_DP * density * (1f + MAGNET_GROW)
+
+    /** 0 = idle, 1 = the button is held on the target (bigger, red). */
+    var magnet: Float
+        get() = view.magnet
+        set(value) {
+            view.magnet = value
+        }
+
+    /** Call before adding the button's window, so the button stays above this one. */
+    fun attach() {
+        view.visibility = View.GONE
+        try {
+            wm.addView(view, params)
+            attached = true
+        } catch (e: Exception) {
+            Log.w(TAG, "dismiss target unavailable: ${e.javaClass.simpleName}")
+        }
+    }
+
+    fun detach() {
+        revealAnim?.cancel()
+        if (attached) runCatching { wm.removeView(view) }
+        attached = false
+    }
+
+    /** Lays the target out for the current [screen] size and fades it in. */
+    fun show(screen: Point) {
+        if (!attached) return
+        val navInset = navBarInset()
+        val fromBottom = CENTER_FROM_BOTTOM_DP * density + navInset
+        params.width = screen.x
+        params.height = (WINDOW_HEIGHT_DP * density + navInset).roundToInt()
+        params.x = 0
+        params.y = screen.y - params.height
+        centerX = screen.x / 2f
+        centerY = screen.y - fromBottom
+        view.centerFromBottom = fromBottom
+        runCatching { wm.updateViewLayout(view, params) }
+        shown = true
+        view.visibility = View.VISIBLE
+        animateReveal(1f, SHOW_MS)
+    }
+
+    /** Fades the target out, then drops its surface. */
+    fun hide() {
+        if (!attached || !shown) return
+        shown = false
+        animateReveal(0f, HIDE_MS)
+    }
+
+    private fun animateReveal(to: Float, durationMs: Long) {
+        revealAnim?.cancel()
+        revealAnim = ValueAnimator.ofFloat(view.reveal, to).apply {
+            duration = durationMs
+            interpolator = DecelerateInterpolator()
+            addUpdateListener {
+                view.reveal = it.animatedValue as Float
+                if (!shown && view.reveal == 0f) view.visibility = View.GONE
+            }
+            start()
+        }
+    }
+
+    private fun navBarInset(): Int = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        wm.currentWindowMetrics.windowInsets.getInsets(WindowInsets.Type.navigationBars()).bottom
+    } else {
+        0
+    }
+
+    @SuppressLint("ViewConstructor")
+    private class TargetView(context: Context) : View(context) {
+        private val density = resources.displayMetrics.density
+        private val radius = RADIUS_DP * density
+        private val slide = SLIDE_DP * density
+        private val argb = ArgbEvaluator()
+
+        /** 0 = hidden, 1 = fully shown; fades everything and slides the circle up from below. */
+        var reveal = 0f
+            set(value) {
+                field = value
+                alpha = value
+                invalidate()
+            }
+        var magnet = 0f
+            set(value) {
+                field = value
+                invalidate()
+            }
+        /** Distance from the bottom of the window to the circle centre, in px. */
+        var centerFromBottom = 0f
+
+        private val scrim = Paint()
+        private val circle = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1.5f * density
+            color = 0x8CFFFFFF.toInt()
+        }
+        private val cross = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 2.5f * density
+            strokeCap = Paint.Cap.ROUND
+            color = 0xFFFFFFFF.toInt()
+        }
+
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            scrim.shader = LinearGradient(0f, 0f, 0f, h.toFloat(), 0, SCRIM_COLOR, Shader.TileMode.CLAMP)
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            if (reveal <= 0f) return
+            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), scrim)
+            val r = radius * (1f + MAGNET_GROW * magnet)
+            val cx = width / 2f
+            val cy = height - centerFromBottom + (1f - reveal) * slide
+            circle.color = argb.evaluate(magnet, IDLE_COLOR, ACTIVE_COLOR) as Int
+            circle.setShadowLayer(r * 0.15f, 0f, r * 0.06f, 0x55000000)
+            canvas.drawCircle(cx, cy, r, circle)
+            canvas.drawCircle(cx, cy, r, ring)
+            val arm = r * 0.32f
+            canvas.drawLine(cx - arm, cy - arm, cx + arm, cy + arm, cross)
+            canvas.drawLine(cx - arm, cy + arm, cx + arm, cy - arm, cross)
+        }
+    }
+
+    companion object {
+        /** Highest window alpha that still lets touches through to other apps (Android 12+). */
+        private const val MAX_WINDOW_ALPHA = 0.8f
+        private const val RADIUS_DP = 24
+        /** Target centre above the bottom edge (plus the navigation bar). */
+        private const val CENTER_FROM_BOTTOM_DP = 80
+        /** Window (and scrim) height above the navigation bar. */
+        private const val WINDOW_HEIGHT_DP = 190
+        private const val SLIDE_DP = 48
+        private const val MAGNET_GROW = 0.3f
+        private const val SHOW_MS = 180L
+        private const val HIDE_MS = 150L
+        private const val SCRIM_COLOR = 0x99000000.toInt()
+        private const val IDLE_COLOR = 0xA63C4043.toInt()
+        private const val ACTIVE_COLOR = 0xFFEA4335.toInt()
+
+        /** Button centre closer than this to the target centre snaps onto it... */
+        const val ENTER_RADIUS_DP = 64
+        /** ...and must be pulled further than this to come off again (no jitter at the edge). */
+        const val EXIT_RADIUS_DP = 88
+        /** Held on the target, the button is scaled so its height is this share of [activeDiameter]. */
+        const val HELD_BUTTON_FILL = 0.8f
+        /** ...and faded to this opacity, so the X shows it is about to go. */
+        const val HELD_BUTTON_ALPHA = 0.7f
+        /** Fling to dismiss: minimum downward speed (dp/s)... */
+        const val FLING_MIN_VELOCITY_DP = 1200
+        /** ...and how far off-centre the throw may cross the target's height (about 3x its width overall). */
+        const val FLING_HALF_WIDTH_DP = 90
+    }
+}

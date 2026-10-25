@@ -75,6 +75,7 @@ internal fun LazyListScope.bubblePage(refreshTick: Int) {
         Section("Lưu ý") {
             Hint(
                 "• Chạm: mở CTS · Giữ: mở cài đặt · Kéo: di chuyển (tự hít vào mép gần nhất).\n" +
+                    "• Kéo nút xuống dấu X hiện ở cuối màn hình rồi thả (hoặc hất mạnh nút về phía X) để tắt nút nổi, giống bong bóng chat Messenger.\n" +
                     "• App ngân hàng thường chỉ tự ẩn nút nổi khi bạn ở trong app đó, không chặn như với trợ năng.\n" +
                     "• Để OriginOS không tắt nút: tắt tối ưu pin cho CTS Fast, bật Tự khởi động, khoá app trong đa nhiệm."
             )
@@ -132,7 +133,7 @@ private fun BubblePowerCard(refreshTick: Int) {
         }
         Hint(
             "Khi bật, nút không chạy timer hay quét gì, chỉ giữ app trong bộ nhớ; tắt là giải phóng hoàn toàn. " +
-                "Bật/tắt nhanh: nút \"Tắt\" trên thông báo, ô \"Nút nổi CTS\" trong Trung tâm điều khiển, hoặc giữ icon app → \"Bật/tắt nút nổi\"."
+                "Bật/tắt nhanh: kéo nút xuống dấu X ở cuối màn hình, nút \"Tắt\" trên thông báo, ô \"Nút nổi CTS\" trong Trung tâm điều khiển, hoặc giữ icon app → \"Bật/tắt nút nổi\"."
         )
         if (QsTiles.canRequestAdd) {
             OutlinedButton(onClick = {

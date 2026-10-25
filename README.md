@@ -98,7 +98,9 @@ Nhiều app ngân hàng Việt Nam từ chối chạy khi có dịch vụ trợ 
   - Chạm để mở CTS.
   - Giữ để mở Settings.
   - Kéo để di chuyển; khi thả, nút tự hít vào mép gần nhất.
+  - Kéo xuống để tắt, giống bong bóng chat Messenger: khi bắt đầu kéo, dấu X hiện ở cuối màn hình. Kéo nút lại gần thì nút tự hít vào dấu X (rung nhẹ, X to ra và chuyển đỏ; nút co giãn cho cao bằng 80% vòng X dù đặt kích thước nào, và mờ đi còn 70%); thả tay lúc đó là nút nổi tắt hẳn, như bấm *Tắt* trên thông báo. Kéo ra xa thì nút rời X. Không cần kéo tới tận nơi: hất nhanh nút xuống về phía X (như bong bóng hội thoại của Android) thì nút tự bay vào X rồi tắt; hất về hướng khác thì nút vẫn hít vào mép như thường. Áp dụng cho cả *Thanh mép* lẫn *Bong bóng*. Vị trí đã lưu không đổi, nên bật lại nút sẽ hiện đúng chỗ cũ.
 - **Tắt khi không dùng (đỡ pin):**
+  - kéo nút xuống dấu X ở cuối màn hình (xem trên);
   - nút *Tắt* trên thông báo;
   - ô *Nút nổi CTS* trong Quick Settings / Trung tâm điều khiển: bấm để bật hoặc tắt. Khi bật, app thử khởi động nút ngay tại chỗ (bảng điều khiển vẫn mở); chỉ khi hệ thống không cho thì mới qua một màn hình ẩn (bảng điều khiển sẽ thu lại).
     - Thêm ô nhanh: Settings → *Nút nổi* → *Thêm ô bật/tắt vào Trung tâm điều khiển*. Nút này dùng `StatusBarManager.requestAddTileService` (Android 13+); hệ thống hiện hộp thoại "Thêm ô?" và bạn chỉ cần đồng ý.

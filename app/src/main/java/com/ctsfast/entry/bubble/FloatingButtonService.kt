@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.ctsfast.entry.bubble
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
@@ -26,9 +29,12 @@ import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.SurfaceControl
+import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
+import android.widget.Toast
 import com.ctsfast.R
 import com.ctsfast.diagnostics.ProcessClock
 import com.ctsfast.diagnostics.SystemChecks
@@ -40,6 +46,8 @@ import com.ctsfast.trigger.TAG
 import com.ctsfast.trigger.TriggerConfig
 import com.ctsfast.trigger.TriggerSource
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 /**
@@ -54,6 +62,8 @@ class FloatingButtonService : Service() {
     private lateinit var wm: WindowManager
     private val handler = Handler(Looper.getMainLooper())
     private var view: BubbleView? = null
+    /** The X at the bottom of the screen that turns the button off when it is dropped onto it. */
+    private var target: DismissTarget? = null
     private lateinit var params: WindowManager.LayoutParams
     private lateinit var settings: BubbleSettings
     private var hidden = false
@@ -86,8 +96,7 @@ class FloatingButtonService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            TriggerConfig.prefs(this).edit().putBoolean(BubbleSettings.KEY_ENABLED, false).apply()
-            stopSelf()
+            turnOff()
             return START_NOT_STICKY
         }
         startForegroundWithNotification()
@@ -104,9 +113,20 @@ class FloatingButtonService : Service() {
         running = false
         handler.removeCallbacksAndMessages(null)
         TriggerConfig.prefs(this).unregisterOnSharedPreferenceChangeListener(prefsListener)
-        view?.let { runCatching { wm.removeView(it) } }
+        view?.let {
+            it.animate().cancel()
+            runCatching { wm.removeView(it) }
+        }
         view = null
+        target?.detach()
+        target = null
         super.onDestroy()
+    }
+
+    /** Same as the notification's "Tắt": remembers the user's wish (no restart on boot) and stops. */
+    private fun turnOff() {
+        TriggerConfig.prefs(this).edit().putBoolean(BubbleSettings.KEY_ENABLED, false).apply()
+        stopSelf()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -170,6 +190,8 @@ class FloatingButtonService : Service() {
         v.setOnTouchListener(TouchHandler())
         view = v
         updateGeometry()
+        // Added first so the button's window stacks above it.
+        target = DismissTarget(this, wm).also { it.attach() }
         try {
             wm.addView(v, params)
         } catch (e: Exception) {
@@ -314,15 +336,36 @@ class FloatingButtonService : Service() {
         }.onFailure { Log.e(TAG, "cannot open settings from button", it) }
     }
 
-    /** Tap = trigger, long-press = settings, drag = move (snaps to the nearest edge on release). */
+    /**
+     * Tap = trigger, long-press = settings, drag = move (snaps to the nearest edge on release).
+     * While dragging, an X appears at the bottom (Messenger-style): the button snaps onto it when
+     * pulled close, and letting go there turns the floating button off.
+     */
     private inner class TouchHandler : View.OnTouchListener {
         private val slop = ViewConfiguration.get(this@FloatingButtonService).scaledTouchSlop
+        private val density = resources.displayMetrics.density
         private var downX = 0f
         private var downY = 0f
         private var startX = 0
         private var startY = 0
+        /** Where the finger puts the button; the magnet pulls the actual position towards the target. */
+        private var fingerX = 0
+        private var fingerY = 0
+        /** Window size before the drag ([fingerX]/[fingerY] are its top-left); the drag may enlarge the window around its centre. */
+        private var baseW = 0
+        private var baseH = 0
+        /** Button scale once held on the target, so it fits inside the circle whatever its size setting. */
+        private var magnetScale = 1f
         private var dragging = false
         private var longPressed = false
+        private var magnetized = false
+        /** 0 = button follows the finger, 1 = button sits on the target. Animated between the two. */
+        private var magnetProgress = 0f
+        private var magnetAnim: ValueAnimator? = null
+        /** Dropped or flung onto the target: the button is going away, ignore further touches. */
+        private var dismissing = false
+        /** Finger velocity in screen coordinates, for flinging the button onto the target. */
+        private var velocity: VelocityTracker? = null
         private val longPress = Runnable {
             longPressed = true
             view?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -330,6 +373,8 @@ class FloatingButtonService : Service() {
         }
 
         override fun onTouch(v: View, e: MotionEvent): Boolean {
+            if (dismissing) return true
+            trackVelocity(e)
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     downX = e.rawX
@@ -344,21 +389,30 @@ class FloatingButtonService : Service() {
                 MotionEvent.ACTION_MOVE -> {
                     val dx = e.rawX - downX
                     val dy = e.rawY - downY
-                    if (!dragging && (abs(dx) > slop || abs(dy) > slop) && !longPressed) {
-                        dragging = true
-                        handler.removeCallbacks(longPress)
-                    }
+                    if (!dragging && (abs(dx) > slop || abs(dy) > slop) && !longPressed) beginDrag()
                     if (dragging) {
                         val screen = screenSize()
-                        params.x = (startX + dx).roundToInt().coerceIn(0, screen.x - params.width)
-                        params.y = (startY + dy).roundToInt().coerceIn(0, screen.y - params.height)
-                        runCatching { wm.updateViewLayout(v, params) }
+                        fingerX = (startX + dx).roundToInt().coerceIn(0, screen.x - baseW)
+                        fingerY = (startY + dy).roundToInt().coerceIn(0, screen.y - baseH)
+                        updateMagnet()
+                        placeButton()
                     }
                 }
                 MotionEvent.ACTION_UP -> {
                     handler.removeCallbacks(longPress)
                     when {
-                        dragging -> snapAndSave()
+                        dragging && magnetized -> {
+                            dismiss(v)
+                            return true
+                        }
+                        dragging && isFlungAtTarget() -> {
+                            flingToTarget(v)
+                            return true
+                        }
+                        dragging -> {
+                            endDrag()
+                            snapAndSave()
+                        }
                         !longPressed -> {
                             onTap()
                             v.performClick()
@@ -368,10 +422,171 @@ class FloatingButtonService : Service() {
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     handler.removeCallbacks(longPress)
-                    if (dragging) snapAndSave() else applyLayout()
+                    // Never turns the button off: only a deliberate release on the X does.
+                    if (dragging) {
+                        endDrag()
+                        snapAndSave()
+                    } else {
+                        applyLayout()
+                    }
                 }
             }
             return true
+        }
+
+        private fun beginDrag() {
+            dragging = true
+            handler.removeCallbacks(longPress)
+            baseW = params.width
+            baseH = params.height
+            val t = target?.takeIf { it.attached }
+            t?.show(screenSize())
+            val content = view?.contentHeight ?: 0f
+            magnetScale = if (t != null && content > 0f) DismissTarget.HELD_BUTTON_FILL * t.activeDiameter / content else 1f
+            // A small button grows on the target: give it room so its own window doesn't clip it.
+            val grow = magnetScale.coerceAtLeast(1f)
+            params.width = ceil(baseW * grow).toInt()
+            params.height = ceil(baseH * grow).toInt()
+            // Edge style: keep the pill under the finger (and centred in a possibly bigger window).
+            view?.centered = true
+        }
+
+        /** Snaps onto / off the target as the button comes within / leaves its radius. */
+        private fun updateMagnet() {
+            val t = target?.takeIf { it.attached } ?: return
+            val dist = hypot(fingerX + baseW / 2f - t.centerX, fingerY + baseH / 2f - t.centerY)
+            val radiusDp = if (magnetized) DismissTarget.EXIT_RADIUS_DP else DismissTarget.ENTER_RADIUS_DP
+            val wanted = dist < radiusDp * density
+            if (wanted == magnetized) return
+            magnetized = wanted
+            if (wanted) view?.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            animateMagnet(if (wanted) 1f else 0f, MAGNET_MS)
+        }
+
+        private fun animateMagnet(to: Float, durationMs: Long, onEnd: (() -> Unit)? = null) {
+            magnetAnim?.cancel()
+            magnetAnim = ValueAnimator.ofFloat(magnetProgress, to).apply {
+                duration = durationMs
+                interpolator = DecelerateInterpolator()
+                addUpdateListener {
+                    magnetProgress = it.animatedValue as Float
+                    target?.magnet = magnetProgress
+                    placeButton()
+                }
+                if (onEnd != null) {
+                    addListener(object : AnimatorListenerAdapter() {
+                        override fun onAnimationEnd(animation: Animator) = onEnd()
+                    })
+                }
+                start()
+            }
+        }
+
+        /** Velocity needs a fixed frame of reference, but the view moves with the finger: use raw coordinates. */
+        private fun trackVelocity(e: MotionEvent) {
+            if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+                velocity?.recycle()
+                velocity = VelocityTracker.obtain()
+            }
+            val tracker = velocity ?: return
+            val raw = MotionEvent.obtain(e)
+            raw.setLocation(e.rawX, e.rawY)
+            tracker.addMovement(raw)
+            raw.recycle()
+            if (e.actionMasked == MotionEvent.ACTION_CANCEL) {
+                tracker.recycle()
+                velocity = null
+            }
+        }
+
+        /**
+         * Released while moving fast towards the target (Android bubbles' "fling to dismiss"): fast
+         * enough downwards, still above the target, and the straight-line path crosses the target's
+         * height close to it horizontally. A fast throw anywhere else still just snaps to an edge.
+         */
+        private fun isFlungAtTarget(): Boolean {
+            val tracker = velocity ?: return false
+            tracker.computeCurrentVelocity(1000)
+            val vx = tracker.xVelocity
+            val vy = tracker.yVelocity
+            tracker.recycle()
+            velocity = null
+            val t = target?.takeIf { it.attached } ?: return false
+            if (vy < DismissTarget.FLING_MIN_VELOCITY_DP * density) return false
+            val cx = fingerX + baseW / 2f
+            val cy = fingerY + baseH / 2f
+            if (cy >= t.centerY) return false
+            val xAtTarget = cx + vx * (t.centerY - cy) / vy
+            return abs(xAtTarget - t.centerX) < DismissTarget.FLING_HALF_WIDTH_DP * density
+        }
+
+        /** Flung at the target: let the button fly into it, then turn off as if dropped there. */
+        private fun flingToTarget(v: View) {
+            dismissing = true
+            magnetized = true
+            v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            animateMagnet(1f, FLING_MS) { dismiss(v) }
+        }
+
+        /**
+         * Centres the window on the finger position, pulled towards the target by [magnetProgress],
+         * and scales / fades the button towards its held-on-target look by the same amount.
+         */
+        private fun placeButton() {
+            val v = view ?: return
+            val p = magnetProgress
+            var cx = fingerX + baseW / 2f
+            var cy = fingerY + baseH / 2f
+            val t = target
+            if (t != null && p > 0f) {
+                cx += (t.centerX - cx) * p
+                cy += (t.centerY - cy) * p
+            }
+            params.x = (cx - params.width / 2f).roundToInt()
+            params.y = (cy - params.height / 2f).roundToInt()
+            val scale = 1f + (magnetScale - 1f) * p
+            v.scaleX = scale
+            v.scaleY = scale
+            v.alpha = 1f - (1f - DismissTarget.HELD_BUTTON_ALPHA) * p
+            runCatching { wm.updateViewLayout(v, params) }
+        }
+
+        /** Drag over without turning off: drop the magnet and the target, leave the button at the finger. */
+        private fun endDrag() {
+            magnetAnim?.cancel()
+            magnetAnim = null
+            magnetized = false
+            magnetProgress = 0f
+            view?.let {
+                it.centered = false
+                it.scaleX = 1f
+                it.scaleY = 1f
+            }
+            target?.magnet = 0f
+            target?.hide()
+            params.width = baseW
+            params.height = baseH
+            params.x = fingerX
+            params.y = fingerY
+        }
+
+        /**
+         * Released on the X: shrink the button into it, then turn the floating button off. The saved
+         * side/height are left untouched, so it comes back where it was when turned on again.
+         */
+        private fun dismiss(v: View) {
+            dismissing = true
+            magnetAnim?.cancel()
+            v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            target?.hide()
+            v.animate()
+                .scaleX(0f).scaleY(0f).alpha(0f)
+                .setDuration(DISMISS_MS)
+                .withEndAction {
+                    Toast.makeText(this@FloatingButtonService, "Đã tắt nút nổi", Toast.LENGTH_SHORT).show()
+                    turnOff()
+                }
+                .start()
         }
 
         private fun snapAndSave() {
@@ -394,6 +609,9 @@ class FloatingButtonService : Service() {
         private const val CHANNEL_ID = "bubble"
         private const val NOTIFICATION_ID = 1
         private const val HIDE_TIMEOUT_MS = 200L
+        private const val MAGNET_MS = 140L
+        private const val FLING_MS = 200L
+        private const val DISMISS_MS = 160L
 
         @Volatile
         var running = false

@@ -29,10 +29,20 @@ class BubbleView(context: Context) : View(context) {
             invalidate()
         }
 
+    /** Edge style: draw the pill in the middle of the window instead of against the screen edge
+     *  (while dragged: under the finger and on the dismiss target, away from any edge). */
+    var centered = false
+        set(value) {
+            field = value
+            invalidate()
+        }
+
     /** Pill size (edge style) or circle diameter (circle style) in px; set by the service. */
     var pillWidth = 0f
     var pillHeight = 0f
     var diameter = 0f
+    /** Height of what is drawn (circle or pill), in px. */
+    val contentHeight: Float get() = if (style == BubbleSettings.STYLE_CIRCLE) diameter else pillHeight
     /** Circle style: corner radius in px; diameter / 2 draws a circle, 0 a square. */
     var cornerRadius = Float.MAX_VALUE
         set(value) {
@@ -79,7 +89,11 @@ class BubbleView(context: Context) : View(context) {
 
     private fun drawEdgeStyle(canvas: Canvas) {
         val top = (height - pillHeight) / 2f
-        val left = if (side == BubbleSettings.SIDE_LEFT) edgeMargin else width - edgeMargin - pillWidth
+        val left = when {
+            centered -> (width - pillWidth) / 2f
+            side == BubbleSettings.SIDE_LEFT -> edgeMargin
+            else -> width - edgeMargin - pillWidth
+        }
         rect.set(left, top, left + pillWidth, top + pillHeight)
         val r = pillWidth / 2f
         canvas.drawRoundRect(rect, r, r, fill)
