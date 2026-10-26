@@ -71,6 +71,7 @@ class FloatingButtonService : Service() {
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == null || key in BubbleSettings.LIVE_KEYS) {
             settings = BubbleSettings.load(this)
+            cancelSettle()
             applyLayout()
         }
     }
@@ -120,6 +121,7 @@ class FloatingButtonService : Service() {
         running = false
         inForeground = false
         handler.removeCallbacksAndMessages(null)
+        cancelSettle()
         TriggerConfig.prefs(this).unregisterOnSharedPreferenceChangeListener(prefsListener)
         view?.let {
             it.animate().cancel()
@@ -139,6 +141,8 @@ class FloatingButtonService : Service() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        // A glide in progress was aiming for a spot on the old screen size.
+        cancelSettle()
         applyLayout()
     }
 
@@ -223,7 +227,6 @@ class FloatingButtonService : Service() {
         val d = resources.displayMetrics.density
         val scale = settings.sizePct / 100f
         val screen = screenSize()
-        val left = settings.side == BubbleSettings.SIDE_LEFT
         if (settings.style == BubbleSettings.STYLE_CIRCLE) {
             val diameter = BubbleSettings.CIRCLE_DIAMETER_DP * d * scale
             val padding = BubbleSettings.CIRCLE_PADDING_DP * d * scale
@@ -232,23 +235,19 @@ class FloatingButtonService : Service() {
             params.height = box
             v.diameter = diameter
             v.cornerRadius = diameter / 2f * settings.cornerPct / 100f
-            // Docked against the edge: the shadow padding plus edgeHidePct% of the bubble lie past the
-            // screen edge (FLAG_LAYOUT_NO_LIMITS allows it). Mirrored exactly for left and right.
-            val shift = (padding + diameter * settings.edgeHidePct / 100f).roundToInt()
-            params.x = if (left) -shift else screen.x - box + shift
         } else {
             params.width = (BubbleSettings.EDGE_WINDOW_WIDTH_DP * d * scale).roundToInt()
             params.height = (BubbleSettings.EDGE_WINDOW_HEIGHT_DP * d * scale).roundToInt()
             v.pillWidth = BubbleSettings.PILL_WIDTH_DP * d * scale
             v.pillHeight = BubbleSettings.PILL_HEIGHT_DP * d * scale
             v.invalidate()
-            params.x = if (left) 0 else screen.x - params.width
         }
+        params.x = dockedX(settings.side, screen.x)
         params.y = (settings.yFraction * (screen.y - params.height)).roundToInt()
         params.alpha = if (hidden) 0f else 1f
         v.style = settings.style
         // Re-resolved on every layout, so "system colour" follows theme changes (onConfigurationChanged).
-        v.setColor(BubbleSettings.resolveColor(this, settings.color))
+        v.setColor(BubbleSettings.resolveColor(this, settings.color), BubbleSettings.gradientFor(settings.color, settings.gradient))
         v.side = settings.side
         v.alpha = settings.idleOpacityPct / 100f
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -257,10 +256,85 @@ class FloatingButtonService : Service() {
         }
     }
 
+    /** Window x when docked on [side], for the current [settings] and window width. */
+    private fun dockedX(side: Int, screenWidth: Int): Int {
+        val left = side == BubbleSettings.SIDE_LEFT
+        if (settings.style != BubbleSettings.STYLE_CIRCLE) return if (left) 0 else screenWidth - params.width
+        // Docked against the edge: the shadow padding plus edgeHidePct% of the bubble lie past the
+        // screen edge (FLAG_LAYOUT_NO_LIMITS allows it). Mirrored exactly for left and right.
+        val scale = settings.sizePct / 100f * resources.displayMetrics.density
+        val diameter = BubbleSettings.CIRCLE_DIAMETER_DP * scale
+        val padding = BubbleSettings.CIRCLE_PADDING_DP * scale
+        val shift = (padding + diameter * settings.edgeHidePct / 100f).roundToInt()
+        return if (left) -shift else screenWidth - params.width + shift
+    }
+
     private fun applyLayout() {
         val v = view ?: return
         updateGeometry()
         runCatching { wm.updateViewLayout(v, params) }
+    }
+
+    /**
+     * Glides the window to its resting spot ([toX], [toY]) on two damped springs, starting from the
+     * finger's release velocity: a fling carries on and the button lands against the edge with a
+     * slight bounce, like Messenger chat heads, instead of jumping there. Runs only while moving.
+     */
+    private inner class Settle(
+        private val toX: Int,
+        private val toY: Int,
+        vx: Float,
+        vy: Float,
+        private val onDone: () -> Unit,
+    ) : Choreographer.FrameCallback {
+        private var x = params.x.toFloat()
+        private var y = params.y.toFloat()
+        private var velX = vx
+        private var velY = vy
+        private var lastFrameNanos = 0L
+        private val choreographer = Choreographer.getInstance()
+
+        fun start() = choreographer.postFrameCallback(this)
+
+        fun cancel() = choreographer.removeFrameCallback(this)
+
+        /** Ends the glide at once, at its destination. */
+        fun land() {
+            cancel()
+            if (settle === this) settle = null
+            onDone()
+        }
+
+        override fun doFrame(frameTimeNanos: Long) {
+            val v = view ?: return
+            var dt = if (lastFrameNanos == 0L) 1f / 60 else ((frameTimeNanos - lastFrameNanos) / 1e9f).coerceIn(0f, 0.032f)
+            lastFrameNanos = frameTimeNanos
+            // Small fixed steps keep the integration stable whatever the refresh rate.
+            while (dt > 0f) {
+                val h = minOf(dt, 0.004f)
+                velX += (-SPRING_STIFFNESS * (x - toX) - SPRING_DAMPING * velX) * h
+                velY += (-SPRING_STIFFNESS * (y - toY) - SPRING_DAMPING * velY) * h
+                x += velX * h
+                y += velY * h
+                dt -= h
+            }
+            if (abs(x - toX) < 0.5f && abs(y - toY) < 0.5f && abs(velX) < 20f && abs(velY) < 20f) {
+                settle = null
+                onDone()
+                return
+            }
+            params.x = x.roundToInt()
+            params.y = y.roundToInt()
+            runCatching { wm.updateViewLayout(v, params) }
+            choreographer.postFrameCallback(this)
+        }
+    }
+
+    private var settle: Settle? = null
+
+    private fun cancelSettle() {
+        settle?.cancel()
+        settle = null
     }
 
     /**
@@ -362,10 +436,14 @@ class FloatingButtonService : Service() {
         /** Window size before the drag ([fingerX]/[fingerY] are its top-left); the drag may enlarge the window around its centre. */
         private var baseW = 0
         private var baseH = 0
+        /** Screen size, read once per drag: asking the window manager on every move costs time. */
+        private var dragScreen = Point()
         /** Button scale once held on the target, so it fits inside the circle whatever its size setting. */
         private var magnetScale = 1f
         private var dragging = false
         private var longPressed = false
+        /** This drag shows the X ([BubbleSettings.dragToDismiss], read when the drag starts). */
+        private var dismissEnabled = false
         private var magnetized = false
         /** 0 = button follows the finger, 1 = button sits on the target. Animated between the two. */
         private var magnetProgress = 0f
@@ -374,6 +452,8 @@ class FloatingButtonService : Service() {
         private var dismissing = false
         /** Finger velocity in screen coordinates, for flinging the button onto the target. */
         private var velocity: VelocityTracker? = null
+        /** The glide this touch stopped, landed instead if the touch turns out not to be a drag. */
+        private var interruptedSettle: Settle? = null
         private val longPress = Runnable {
             longPressed = true
             view?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -385,6 +465,9 @@ class FloatingButtonService : Service() {
             trackVelocity(e)
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    // Caught mid-glide: a drag carries on from wherever it is now; a tap lands it (see UP).
+                    interruptedSettle = settle
+                    cancelSettle()
                     downX = e.rawX
                     downY = e.rawY
                     startX = params.x
@@ -399,27 +482,29 @@ class FloatingButtonService : Service() {
                     val dy = e.rawY - downY
                     if (!dragging && (abs(dx) > slop || abs(dy) > slop) && !longPressed) beginDrag()
                     if (dragging) {
-                        val screen = screenSize()
-                        fingerX = (startX + dx).roundToInt().coerceIn(0, screen.x - baseW)
-                        fingerY = (startY + dy).roundToInt().coerceIn(0, screen.y - baseH)
+                        fingerX = (startX + dx).roundToInt().coerceIn(0, dragScreen.x - baseW)
+                        fingerY = (startY + dy).roundToInt().coerceIn(0, dragScreen.y - baseH)
                         updateMagnet()
                         placeButton()
                     }
                 }
                 MotionEvent.ACTION_UP -> {
                     handler.removeCallbacks(longPress)
+                    if (!dragging) interruptedSettle?.land()
+                    interruptedSettle = null
                     when {
                         dragging && magnetized -> {
                             dismiss(v)
                             return true
                         }
-                        dragging && isFlungAtTarget() -> {
-                            flingToTarget(v)
-                            return true
-                        }
                         dragging -> {
+                            val (vx, vy) = releaseVelocity()
+                            if (isFlungAtTarget(vx, vy)) {
+                                flingToTarget(v)
+                                return true
+                            }
                             endDrag()
-                            snapAndSave()
+                            settleAndSave(vx, vy)
                         }
                         !longPressed -> {
                             onTap()
@@ -433,10 +518,11 @@ class FloatingButtonService : Service() {
                     // Never turns the button off: only a deliberate release on the X does.
                     if (dragging) {
                         endDrag()
-                        snapAndSave()
+                        settleAndSave(0f, 0f)
                     } else {
-                        applyLayout()
+                        interruptedSettle?.land() ?: applyLayout()
                     }
+                    interruptedSettle = null
                 }
             }
             return true
@@ -447,10 +533,17 @@ class FloatingButtonService : Service() {
             handler.removeCallbacks(longPress)
             baseW = params.width
             baseH = params.height
-            val t = target?.takeIf { it.attached }
-            t?.show(screenSize())
+            dragScreen = screenSize()
+            val t = target?.takeIf { settings.dragToDismiss && it.attached }
+            dismissEnabled = t != null
+            // Switched off: a drag only moves the button, exactly as before the X existed.
+            if (t == null) {
+                magnetScale = 1f
+                return
+            }
+            t.show(dragScreen)
             val content = view?.contentHeight ?: 0f
-            magnetScale = if (t != null && content > 0f) DismissTarget.HELD_BUTTON_FILL * t.activeDiameter / content else 1f
+            magnetScale = if (content > 0f) DismissTarget.HELD_BUTTON_FILL * t.activeDiameter / content else 1f
             // A small button grows on the target: give it room so its own window doesn't clip it.
             val grow = magnetScale.coerceAtLeast(1f)
             params.width = ceil(baseW * grow).toInt()
@@ -461,7 +554,7 @@ class FloatingButtonService : Service() {
 
         /** Snaps onto / off the target as the button comes within / leaves its radius. */
         private fun updateMagnet() {
-            val t = target?.takeIf { it.attached } ?: return
+            val t = target?.takeIf { dismissEnabled } ?: return
             val dist = hypot(fingerX + baseW / 2f - t.centerX, fingerY + baseH / 2f - t.centerY)
             val radiusDp = if (magnetized) DismissTarget.EXIT_RADIUS_DP else DismissTarget.ENTER_RADIUS_DP
             val wanted = dist < radiusDp * density
@@ -508,18 +601,32 @@ class FloatingButtonService : Service() {
         }
 
         /**
-         * Released while moving fast towards the target (Android bubbles' "fling to dismiss"): fast
-         * enough downwards, still above the target, and the straight-line path crosses the target's
-         * height close to it horizontally. A fast throw anywhere else still just snaps to an edge.
+         * Finger velocity at release in px/s, capped so a wild flick can't send the button flying.
+         * The cap scales the whole vector, keeping its direction (aiming at the X depends on it).
          */
-        private fun isFlungAtTarget(): Boolean {
-            val tracker = velocity ?: return false
+        private fun releaseVelocity(): Pair<Float, Float> {
+            val tracker = velocity ?: return 0f to 0f
             tracker.computeCurrentVelocity(1000)
-            val vx = tracker.xVelocity
-            val vy = tracker.yVelocity
+            var vx = tracker.xVelocity
+            var vy = tracker.yVelocity
             tracker.recycle()
             velocity = null
-            val t = target?.takeIf { it.attached } ?: return false
+            val speed = hypot(vx, vy)
+            val max = MAX_RELEASE_VELOCITY_DP * density
+            if (speed > max) {
+                vx *= max / speed
+                vy *= max / speed
+            }
+            return vx to vy
+        }
+
+        /**
+         * Released while moving fast towards the target (Android bubbles' "fling to dismiss"): a fast
+         * downward throw from above the target whose straight-line path crosses the target's height
+         * right at it. A throw that is fast but aimed elsewhere just settles against an edge.
+         */
+        private fun isFlungAtTarget(vx: Float, vy: Float): Boolean {
+            val t = target?.takeIf { dismissEnabled } ?: return false
             if (vy < DismissTarget.FLING_MIN_VELOCITY_DP * density) return false
             val cx = fingerX + baseW / 2f
             val cy = fingerY + baseH / 2f
@@ -597,18 +704,34 @@ class FloatingButtonService : Service() {
                 .start()
         }
 
-        private fun snapAndSave() {
-            val screen = screenSize()
-            val side = if (params.x + params.width / 2 < screen.x / 2) BubbleSettings.SIDE_LEFT else BubbleSettings.SIDE_RIGHT
-            val yFraction = params.y.toFloat() / (screen.y - params.height).coerceAtLeast(1)
-            // Snap right away: if side and height are unchanged (a purely horizontal drag), the prefs
-            // write below is a no-op and the change listener would never fire to re-lay out.
+        /**
+         * Picks the resting spot and glides there ([Settle]): the edge the button was thrown towards
+         * (or the nearer one for a slow release), at the height its vertical momentum carries it to.
+         * Saved once it lands.
+         */
+        private fun settleAndSave(vx: Float, vy: Float) {
+            val screen = dragScreen
+            val side = when {
+                abs(vx) > SIDE_FLING_VELOCITY_DP * density ->
+                    if (vx < 0) BubbleSettings.SIDE_LEFT else BubbleSettings.SIDE_RIGHT
+                params.x + params.width / 2 < screen.x / 2 -> BubbleSettings.SIDE_LEFT
+                else -> BubbleSettings.SIDE_RIGHT
+            }
+            val maxY = (screen.y - params.height).coerceAtLeast(1)
+            val toY = (params.y + vy * GLIDE_SECONDS).roundToInt().coerceIn(0, maxY)
+            val yFraction = toY.toFloat() / maxY
             settings = settings.copy(side = side, yFraction = yFraction)
-            applyLayout()
-            TriggerConfig.prefs(this@FloatingButtonService).edit()
-                .putInt(BubbleSettings.KEY_SIDE, side)
-                .putFloat(BubbleSettings.KEY_Y, yFraction)
-                .apply()
+            view?.side = side
+            cancelSettle()
+            settle = Settle(dockedX(side, screen.x), toY, vx, vy) {
+                // Lay out from the settings even if side and height are unchanged (then the prefs
+                // write below is a no-op and the change listener never fires).
+                applyLayout()
+                TriggerConfig.prefs(this@FloatingButtonService).edit()
+                    .putInt(BubbleSettings.KEY_SIDE, side)
+                    .putFloat(BubbleSettings.KEY_Y, yFraction)
+                    .apply()
+            }.also { it.start() }
         }
     }
 
@@ -620,6 +743,16 @@ class FloatingButtonService : Service() {
         private const val MAGNET_MS = 140L
         private const val FLING_MS = 200L
         private const val DISMISS_MS = 160L
+
+        // Release glide (Settle): a slightly bouncy spring, about 0.35 s to come to rest.
+        private const val SPRING_STIFFNESS = 350f
+        private const val SPRING_DAMPING_RATIO = 0.68f
+        private val SPRING_DAMPING = 2f * SPRING_DAMPING_RATIO * kotlin.math.sqrt(SPRING_STIFFNESS)
+        /** How far vertical momentum carries the button: velocity × this many seconds. */
+        private const val GLIDE_SECONDS = 0.12f
+        /** Sideways speed (dp/s) above which the button goes to the edge it was thrown towards. */
+        private const val SIDE_FLING_VELOCITY_DP = 500
+        private const val MAX_RELEASE_VELOCITY_DP = 4000f
 
         @Volatile
         var running = false

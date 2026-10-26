@@ -41,11 +41,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.painter.Painter
@@ -75,7 +78,7 @@ internal fun LazyListScope.bubblePage(refreshTick: Int) {
         Section("Lưu ý") {
             Hint(
                 "• Chạm: mở CTS · Giữ: mở cài đặt · Kéo: di chuyển (tự hít vào mép gần nhất).\n" +
-                    "• Kéo nút xuống dấu X hiện ở cuối màn hình rồi thả (hoặc hất mạnh nút về phía X) để tắt nút nổi, giống bong bóng chat Messenger.\n" +
+                    "• Kéo nút xuống dấu X hiện ở cuối màn hình rồi thả (hoặc hất mạnh nút về phía X) để tắt nút nổi, giống bong bóng chat Messenger. Bỏ được ở mục Hành vi.\n" +
                     "• App ngân hàng thường chỉ tự ẩn nút nổi khi bạn ở trong app đó, không chặn như với trợ năng.\n" +
                     "• Để OriginOS không tắt nút: tắt tối ưu pin cho CTS Fast, bật Tự khởi động, khoá app trong đa nhiệm."
             )
@@ -133,7 +136,7 @@ private fun BubblePowerCard(refreshTick: Int) {
         }
         Hint(
             "Khi bật, nút không chạy timer hay quét gì, chỉ giữ app trong bộ nhớ; tắt là giải phóng hoàn toàn. " +
-                "Bật/tắt nhanh: kéo nút xuống dấu X ở cuối màn hình, nút \"Tắt\" trên thông báo, ô \"Nút nổi CTS\" trong Trung tâm điều khiển, hoặc giữ icon app → \"Bật/tắt nút nổi\"."
+                "Bật/tắt nhanh: kéo nút xuống dấu X ở cuối màn hình (nếu bật trong Hành vi), nút \"Tắt\" trên thông báo, ô \"Nút nổi CTS\" trong Trung tâm điều khiển, hoặc giữ icon app → \"Bật/tắt nút nổi\"."
         )
         if (QsTiles.canRequestAdd) {
             OutlinedButton(onClick = {
@@ -168,6 +171,7 @@ private fun BubbleLookCard() {
     var edgeHide by remember {
         mutableFloatStateOf(prefs.getInt(BubbleSettings.KEY_EDGE_HIDE, BubbleSettings.DEFAULT_EDGE_HIDE).toFloat())
     }
+    var gradientOn by remember { mutableStateOf(prefs.getBoolean(BubbleSettings.KEY_GRADIENT, BubbleSettings.DEFAULT_GRADIENT)) }
     val fill = BubbleSettings.resolveColor(context, colorChoice)
 
     Section("Giao diện", "Thay đổi áp dụng ngay cho nút đang hiện") {
@@ -184,7 +188,10 @@ private fun BubbleLookCard() {
                 ) { Text(label) }
             }
         }
-        BubblePreview(style, fill, size.roundToInt(), opacity.roundToInt(), corner.roundToInt(), edgeHide.roundToInt())
+        BubblePreview(
+            style, fill, BubbleSettings.gradientFor(colorChoice, gradientOn),
+            size.roundToInt(), opacity.roundToInt(), corner.roundToInt(), edgeHide.roundToInt(),
+        )
         if (style == BubbleSettings.STYLE_CIRCLE) {
             SliderRow(
                 "Bo góc",
@@ -217,8 +224,9 @@ private fun BubbleLookCard() {
             colors.forEach { (choice, label) ->
                 ColorSwatch(
                     fill = BubbleSettings.resolveColor(context, choice),
+                    gradient = BubbleSettings.gradientFor(choice, gradientOn),
                     label = label,
-                    isSystem = choice == BubbleSettings.COLOR_SYSTEM,
+                    mark = if (choice == BubbleSettings.COLOR_SYSTEM) "A" else null,
                     selected = choice == colorChoice,
                 ) {
                     colorChoice = choice
@@ -226,6 +234,19 @@ private fun BubbleLookCard() {
                 }
             }
         }
+        SwitchRow(
+            title = "Màu gradient",
+            subtitle = if (gradientOn) {
+                "Màu chuyển từ sáng sang đậm; màu Google: 4 màu logo hoà vào nhau"
+            } else {
+                "Tắt: màu phẳng; màu Google: 4 mảng màu logo tách bạch"
+            },
+            checked = gradientOn,
+            onChange = {
+                gradientOn = it
+                prefs.edit().putBoolean(BubbleSettings.KEY_GRADIENT, it).apply()
+            },
+        )
         SliderRow("Kích thước", "${size.roundToInt()}%", size, BubbleSettings.SIZE_RANGE, step = 5f, onChange = {
             size = it
             prefs.edit().putInt(BubbleSettings.KEY_SIZE, it.roundToInt()).apply()
@@ -243,16 +264,51 @@ private fun BubbleLookCard() {
     }
 }
 
-/** Round colour chip; "A" marks the follow-the-system choice, ✓ marks the current one. */
+private val googleSweepColors = BubbleSettings.GOOGLE_SWEEP.map { Color(it) }
+private val googleLinearColors = BubbleSettings.GOOGLE_LINEAR.map { Color(it) }
+private val googleSegmentStops = colorStops(BubbleSettings.GOOGLE_SEGMENT_STOPS, BubbleSettings.GOOGLE_SEGMENT_COLORS)
+private val googleBandStops = colorStops(BubbleSettings.GOOGLE_BAND_STOPS, BubbleSettings.GOOGLE_BAND_COLORS)
+
+private fun colorStops(stops: FloatArray, colors: IntArray): Array<Pair<Float, Color>> =
+    Array(stops.size) { stops[it] to Color(colors[it]) }
+
+/**
+ * Same fill as BubbleView for a GRADIENT_* [kind], over the shape at [topLeft] / [size]; [circle]
+ * picks the bubble layout (sweep / diagonal) over the pill's (top to bottom).
+ */
+private fun fillBrush(kind: Int, fill: Int, circle: Boolean, topLeft: Offset, size: Size): Brush {
+    val bottomRight = topLeft + Offset(size.width, size.height)
+    return when (kind) {
+        BubbleSettings.GRADIENT_GOOGLE -> if (circle) {
+            Brush.sweepGradient(googleSweepColors, topLeft + Offset(size.width / 2f, size.height / 2f))
+        } else {
+            Brush.verticalGradient(googleLinearColors, startY = topLeft.y, endY = bottomRight.y)
+        }
+        BubbleSettings.GRADIENT_GOOGLE_BLOCKS -> if (circle) {
+            Brush.sweepGradient(*googleSegmentStops, center = topLeft + Offset(size.width / 2f, size.height / 2f))
+        } else {
+            Brush.verticalGradient(*googleBandStops, startY = topLeft.y, endY = bottomRight.y)
+        }
+        BubbleSettings.GRADIENT_SHADE -> {
+            val shade = BubbleSettings.shadeColors(fill).map { Color(it) }
+            if (circle) Brush.linearGradient(shade, topLeft, bottomRight) else Brush.verticalGradient(shade, topLeft.y, bottomRight.y)
+        }
+        else -> SolidColor(Color(fill))
+    }
+}
+
+/** Round colour chip drawn as the button would be; [mark] tags special choices, ✓ marks the current one. */
 @Composable
-private fun ColorSwatch(fill: Int, label: String, isSystem: Boolean, selected: Boolean, onClick: () -> Unit) {
+private fun ColorSwatch(
+    fill: Int, gradient: Int, label: String, mark: String?, selected: Boolean, onClick: () -> Unit,
+) {
     val ring = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
     Box(
         Modifier
             .size(44.dp)
             .border(if (selected) 3.dp else 1.dp, ring, CircleShape)
             .padding(5.dp)
-            .background(Color(fill), CircleShape)
+            .drawBehind { drawCircle(fillBrush(gradient, fill, circle = true, Offset.Zero, size)) }
             .clip(CircleShape)
             .clickable(onClick = onClick)
             .semantics {
@@ -261,13 +317,9 @@ private fun ColorSwatch(fill: Int, label: String, isSystem: Boolean, selected: B
             },
         contentAlignment = Alignment.Center,
     ) {
-        val mark = when {
-            selected -> "✓"
-            isSystem -> "A"
-            else -> null
-        }
-        if (mark != null) {
-            Text(mark, color = Color(BubbleSettings.glyphColorFor(fill)), fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        val shown = if (selected) "✓" else mark
+        if (shown != null) {
+            Text(shown, color = Color(BubbleSettings.glyphColorFor(fill)), fontWeight = FontWeight.Bold, fontSize = 15.sp)
         }
     }
 }
@@ -277,8 +329,9 @@ private fun ColorSwatch(fill: Int, label: String, isSystem: Boolean, selected: B
  * edge (clipped like a real screen edge) so corner radius and edge hiding can be checked for both sides.
  */
 @Composable
-private fun BubblePreview(style: Int, fillArgb: Int, sizePct: Int, opacityPct: Int, cornerPct: Int, edgeHidePct: Int) {
-    val fill = Color(fillArgb)
+private fun BubblePreview(
+    style: Int, fillArgb: Int, gradient: Int, sizePct: Int, opacityPct: Int, cornerPct: Int, edgeHidePct: Int,
+) {
     val contrast = Color(BubbleSettings.glyphColorFor(fillArgb))
     val glyphPainter = painterResource(R.drawable.ic_bubble_glyph)
     val shape = RoundedCornerShape(16.dp)
@@ -297,15 +350,18 @@ private fun BubblePreview(style: Int, fillArgb: Int, sizePct: Int, opacityPct: I
                 // Same rule as FloatingButtonService: edgeHidePct% of the bubble lies past the edge.
                 val hidden = d * edgeHidePct / 100f
                 val y = size.height / 2f
-                drawBubbleShape(Offset(d / 2f - hidden, y), d, r, fill, contrast, glyphPainter)
-                drawBubbleShape(Offset(size.width - d / 2f + hidden, y), d, r, fill, contrast, glyphPainter)
+                for (center in listOf(Offset(d / 2f - hidden, y), Offset(size.width - d / 2f + hidden, y))) {
+                    val brush = fillBrush(gradient, fillArgb, circle = true, center - Offset(d / 2f, d / 2f), Size(d, d))
+                    drawBubbleShape(center, d, r, brush, contrast, glyphPainter)
+                }
             } else {
                 val w = BubbleSettings.PILL_WIDTH_DP.dp.toPx() * scale
                 val h = BubbleSettings.PILL_HEIGHT_DP.dp.toPx() * scale
                 val edge = 2.dp.toPx()
                 for (x in listOf(edge, size.width - edge - w)) {
                     val topLeft = Offset(x, (size.height - h) / 2f)
-                    drawRoundRect(fill, topLeft, Size(w, h), CornerRadius(w / 2f))
+                    val brush = fillBrush(gradient, fillArgb, circle = false, topLeft, Size(w, h))
+                    drawRoundRect(brush, topLeft, Size(w, h), CornerRadius(w / 2f))
                     // Same thin outline as BubbleView, so light colours stay visible on light screens.
                     drawRoundRect(contrast.copy(alpha = 0.8f), topLeft, Size(w, h), CornerRadius(w / 2f), style = Stroke(1.dp.toPx()))
                 }
@@ -314,8 +370,8 @@ private fun BubblePreview(style: Int, fillArgb: Int, sizePct: Int, opacityPct: I
     }
 }
 
-/** Same geometry as BubbleView's circle style: shadow, rounded shape, tinted "文A" glyph. */
-private fun DrawScope.drawBubbleShape(center: Offset, d: Float, radius: Float, fill: Color, glyph: Color, glyphPainter: Painter) {
+/** Same geometry as BubbleView's circle style: shadow, rounded shape, tinted magnifying glass. */
+private fun DrawScope.drawBubbleShape(center: Offset, d: Float, radius: Float, fill: Brush, glyph: Color, glyphPainter: Painter) {
     val topLeft = Offset(center.x - d / 2f, center.y - d / 2f)
     drawRoundRect(Color.Black.copy(alpha = 0.22f), topLeft + Offset(0f, d * 0.04f), Size(d, d), CornerRadius(radius))
     drawRoundRect(fill, topLeft, Size(d, d), CornerRadius(radius))
@@ -351,6 +407,9 @@ private fun BubbleBehaviourCard(refreshTick: Int) {
     }
     var startOnBoot by remember {
         mutableStateOf(prefs.getBoolean(BubbleSettings.KEY_START_ON_BOOT, BubbleSettings.DEFAULT_START_ON_BOOT))
+    }
+    var dragToDismiss by remember {
+        mutableStateOf(prefs.getBoolean(BubbleSettings.KEY_DRAG_DISMISS, BubbleSettings.DEFAULT_DRAG_DISMISS))
     }
 
     Section("Hành vi") {
@@ -402,6 +461,19 @@ private fun BubbleBehaviourCard(refreshTick: Int) {
                 )
             }
         }
+        SwitchRow(
+            title = "Kéo xuống dấu X để tắt",
+            subtitle = if (dragToDismiss) {
+                "Khi kéo nút, dấu X hiện ở cuối màn hình; thả hoặc hất nút vào đó để tắt nút nổi"
+            } else {
+                "Tắt: kéo chỉ để di chuyển nút, không hiện dấu X"
+            },
+            checked = dragToDismiss,
+            onChange = {
+                dragToDismiss = it
+                prefs.edit().putBoolean(BubbleSettings.KEY_DRAG_DISMISS, it).apply()
+            },
+        )
         SwitchRow(
             title = "Tự bật lại sau khi khởi động máy",
             subtitle = "Chỉ khi lần trước bạn để nút bật",

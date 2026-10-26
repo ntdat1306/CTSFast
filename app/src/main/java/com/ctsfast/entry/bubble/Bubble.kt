@@ -33,6 +33,10 @@ data class BubbleSettings(
     val cornerPct: Int,
     /** Circle style only: % of the bubble width pushed past the screen edge (same on left and right). */
     val edgeHidePct: Int,
+    /** Dragging shows an X at the bottom; dropping or flinging the button onto it turns it off. */
+    val dragToDismiss: Boolean,
+    /** Draw the colour as a gradient (see [gradientFor]) instead of a flat fill. */
+    val gradient: Boolean,
 ) {
     companion object {
         const val KEY_ENABLED = "bubble_enabled"
@@ -48,6 +52,8 @@ data class BubbleSettings(
         const val KEY_START_ON_BOOT = "bubble_start_on_boot"
         const val KEY_CORNER = "bubble_corner_pct"
         const val KEY_EDGE_HIDE = "bubble_edge_hide_pct"
+        const val KEY_DRAG_DISMISS = "bubble_drag_dismiss"
+        const val KEY_GRADIENT = "bubble_gradient"
 
         const val STYLE_EDGE = 0
         const val STYLE_CIRCLE = 1
@@ -55,10 +61,42 @@ data class BubbleSettings(
 
         /** Sentinel (fully transparent, never a real choice) meaning "follow the system accent". */
         const val COLOR_SYSTEM = 0
+        /** Sentinel (fully transparent, never a real choice) meaning "Google logo colours". */
+        const val COLOR_GOOGLE = 1
         const val DEFAULT_COLOR = 0xFF1A73E8.toInt()
+
+        // Official Google logo colours.
+        const val GOOGLE_BLUE = 0xFF4285F4.toInt()
+        const val GOOGLE_RED = 0xFFEA4335.toInt()
+        const val GOOGLE_YELLOW = 0xFFFBBC05.toInt()
+        const val GOOGLE_GREEN = 0xFF34A853.toInt()
+        /**
+         * Circle style: colours around the centre, clockwise from 3 o'clock (sweep gradient), laid out
+         * like the gradient "G" icon: blue right, green bottom, yellow left, red top.
+         */
+        val GOOGLE_SWEEP = intArrayOf(GOOGLE_BLUE, GOOGLE_GREEN, GOOGLE_YELLOW, GOOGLE_RED, GOOGLE_BLUE)
+        /** Edge style: the same colours top to bottom along the pill. */
+        val GOOGLE_LINEAR = intArrayOf(GOOGLE_RED, GOOGLE_YELLOW, GOOGLE_GREEN, GOOGLE_BLUE)
+
+        /**
+         * Gradient off: the same four colours as solid blocks with hard edges (repeated colour at the
+         * same position), each centred where the gradient puts it. Circle: quarter segments around
+         * the centre, blue centred at 3 o'clock.
+         */
+        val GOOGLE_SEGMENT_COLORS = intArrayOf(
+            GOOGLE_BLUE, GOOGLE_BLUE, GOOGLE_GREEN, GOOGLE_GREEN, GOOGLE_YELLOW, GOOGLE_YELLOW,
+            GOOGLE_RED, GOOGLE_RED, GOOGLE_BLUE, GOOGLE_BLUE,
+        )
+        val GOOGLE_SEGMENT_STOPS = floatArrayOf(0f, 0.125f, 0.125f, 0.375f, 0.375f, 0.625f, 0.625f, 0.875f, 0.875f, 1f)
+        /** Edge style, gradient off: four equal bands top to bottom, in [GOOGLE_LINEAR] order. */
+        val GOOGLE_BAND_COLORS = intArrayOf(
+            GOOGLE_RED, GOOGLE_RED, GOOGLE_YELLOW, GOOGLE_YELLOW, GOOGLE_GREEN, GOOGLE_GREEN, GOOGLE_BLUE, GOOGLE_BLUE,
+        )
+        val GOOGLE_BAND_STOPS = floatArrayOf(0f, 0.25f, 0.25f, 0.5f, 0.5f, 0.75f, 0.75f, 1f)
 
         /** Colours offered in Settings, in display order. [COLOR_SYSTEM] is offered separately. */
         val PALETTE: List<Pair<Int, String>> = listOf(
+            COLOR_GOOGLE to "Google",
             DEFAULT_COLOR to "Xanh Google",
             0xFF202124.toInt() to "Đen",
             0xFFFFFFFF.toInt() to "Trắng",
@@ -75,12 +113,38 @@ data class BubbleSettings(
         /**
          * The fill colour to draw. [COLOR_SYSTEM] reads the current Material You accent each time, so
          * a wallpaper/theme change is picked up on the next layout (the service re-lays out on
-         * configuration changes). Falls back to [DEFAULT_COLOR] below Android 12.
+         * configuration changes). Falls back to [DEFAULT_COLOR] below Android 12. [COLOR_GOOGLE] is always
+         * drawn in the four logo colours ([gradientFor]); this returns its blue, which sets the
+         * glyph/outline contrast.
          */
         fun resolveColor(context: Context, choice: Int): Int = when {
+            choice == COLOR_GOOGLE -> GOOGLE_BLUE
             choice != COLOR_SYSTEM -> choice
             systemColorAvailable -> context.getColor(android.R.color.system_accent1_500)
             else -> DEFAULT_COLOR
+        }
+
+        const val GRADIENT_NONE = 0
+        /** Light-to-dark shade of the colour itself ([shadeColors]). */
+        const val GRADIENT_SHADE = 1
+        /** Google's four logo colours blending into each other ([GOOGLE_SWEEP] / [GOOGLE_LINEAR]). */
+        const val GRADIENT_GOOGLE = 2
+        /** Google's four logo colours as solid blocks, for the Google colour with the gradient off. */
+        const val GRADIENT_GOOGLE_BLOCKS = 3
+
+        /** How to fill a button of colour [choice] with the gradient switch [enabled]. */
+        fun gradientFor(choice: Int, enabled: Boolean): Int = when {
+            choice == COLOR_GOOGLE -> if (enabled) GRADIENT_GOOGLE else GRADIENT_GOOGLE_BLOCKS
+            !enabled -> GRADIENT_NONE
+            else -> GRADIENT_SHADE
+        }
+
+        /** [GRADIENT_SHADE] stops: a lighter tint to a deeper shade of [fill] (top-left to bottom-right). */
+        fun shadeColors(fill: Int): IntArray = intArrayOf(mix(fill, Color.WHITE, 0.3f), mix(fill, Color.BLACK, 0.22f))
+
+        private fun mix(a: Int, b: Int, t: Float): Int {
+            fun ch(shift: Int) = ((a shr shift and 0xFF) * (1 - t) + (b shr shift and 0xFF) * t).toInt()
+            return (a and 0xFF000000.toInt()) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
         }
 
         /** White glyph on dark fills, dark glyph on light fills (e.g. the white bubble). */
@@ -109,6 +173,8 @@ data class BubbleSettings(
         const val DEFAULT_START_ON_BOOT = true
         const val DEFAULT_CORNER = 100
         const val DEFAULT_EDGE_HIDE = 0
+        const val DEFAULT_DRAG_DISMISS = true
+        const val DEFAULT_GRADIENT = false
 
         val SIZE_RANGE = 60..180
         val OPACITY_RANGE = 15..100
@@ -119,7 +185,8 @@ data class BubbleSettings(
         /** Keys whose change must reload settings in a running button. */
         val LIVE_KEYS = setOf(
             KEY_STYLE, KEY_COLOR, KEY_SIDE, KEY_Y, KEY_SIZE, KEY_OPACITY, KEY_HIDE_CAPTURE, KEY_RESTORE_MS,
-            KEY_RESTORE_ON_CTS_CLOSE, KEY_CORNER, KEY_EDGE_HIDE,
+            KEY_RESTORE_ON_CTS_CLOSE, KEY_CORNER, KEY_EDGE_HIDE, KEY_DRAG_DISMISS,
+            KEY_GRADIENT,
         )
 
         fun load(context: Context): BubbleSettings {
@@ -137,6 +204,8 @@ data class BubbleSettings(
                 startOnBoot = p.getBoolean(KEY_START_ON_BOOT, DEFAULT_START_ON_BOOT),
                 cornerPct = p.getInt(KEY_CORNER, DEFAULT_CORNER).coerceIn(CORNER_RANGE),
                 edgeHidePct = p.getInt(KEY_EDGE_HIDE, DEFAULT_EDGE_HIDE).coerceIn(EDGE_HIDE_RANGE),
+                dragToDismiss = p.getBoolean(KEY_DRAG_DISMISS, DEFAULT_DRAG_DISMISS),
+                gradient = p.getBoolean(KEY_GRADIENT, DEFAULT_GRADIENT),
             )
         }
     }

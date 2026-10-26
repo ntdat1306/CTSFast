@@ -206,16 +206,16 @@ class DismissTarget(context: Context, private val wm: WindowManager) {
         private const val ACTIVE_COLOR = 0xFFEA4335.toInt()
 
         /** Button centre closer than this to the target centre snaps onto it... */
-        const val ENTER_RADIUS_DP = 64
+        const val ENTER_RADIUS_DP = 52
         /** ...and must be pulled further than this to come off again (no jitter at the edge). */
-        const val EXIT_RADIUS_DP = 88
+        const val EXIT_RADIUS_DP = 80
         /** Held on the target, the button is scaled so its height is this share of [activeDiameter]. */
         const val HELD_BUTTON_FILL = 0.8f
         /** ...and faded to this opacity, so the X shows it is about to go. */
         const val HELD_BUTTON_ALPHA = 0.7f
-        /** Fling to dismiss: minimum downward speed (dp/s)... */
-        const val FLING_MIN_VELOCITY_DP = 1200
-        /** ...and how far off-centre the throw may cross the target's height (about 3x its width overall). */
-        const val FLING_HALF_WIDTH_DP = 90
+        /** Fling to dismiss: minimum downward speed (dp/s), a deliberate throw rather than a quick drag... */
+        const val FLING_MIN_VELOCITY_DP = 2000
+        /** ...and how far off-centre the throw may cross the target's height (about the X's own width). */
+        const val FLING_HALF_WIDTH_DP = 48
     }
 }
