@@ -6,11 +6,9 @@ import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Point
-import android.graphics.Shader
 import android.os.Build
 import android.util.Log
 import android.view.Gravity
@@ -22,15 +20,19 @@ import com.ctsfast.trigger.TAG
 import kotlin.math.roundToInt
 
 /**
- * The "drop here to turn off" target shown at the bottom of the screen while the floating button is
- * dragged, like Messenger chat heads: a dark scrim with a round X that grows and turns red when the
- * button is pulled onto it.
+ * The "drop here to turn off" target shown near the bottom of the screen while the floating button
+ * is dragged, like Messenger chat heads: a round X that grows and turns red when the button is
+ * pulled onto it.
  *
  * It has its own overlay window, added *before* the button's so the button is drawn on top of it
  * (a window added mid-drag would cover the button, and re-adding the button would cancel the drag).
  * Between drags its content is GONE, so the window has no surface and costs nothing. It is never
  * touchable, and its window alpha stays at the 0.8 limit of Android 12+ untrusted-touch rules so
  * taps on apps beneath are not blocked while it fades out.
+ *
+ * Kept cheap to show while dragging: the window only just fits the circle (a full-width translucent
+ * window made the system compositor the bottleneck and the drag stutter), and the fade/scale-in only
+ * changes view properties of a GPU layer drawn once, so nothing is redrawn per frame.
  */
 class DismissTarget(context: Context, private val wm: WindowManager) {
     private val density = context.resources.displayMetrics.density
@@ -89,20 +91,20 @@ class DismissTarget(context: Context, private val wm: WindowManager) {
         attached = false
     }
 
-    /** Lays the target out for the current [screen] size and fades it in. */
+    /** Places the target for the current [screen] size and fades it in. */
     fun show(screen: Point) {
         if (!attached) return
-        val navInset = navBarInset()
-        val fromBottom = CENTER_FROM_BOTTOM_DP * density + navInset
-        params.width = screen.x
-        params.height = (WINDOW_HEIGHT_DP * density + navInset).roundToInt()
-        params.x = 0
-        params.y = screen.y - params.height
         centerX = screen.x / 2f
-        centerY = screen.y - fromBottom
-        view.centerFromBottom = fromBottom
+        centerY = screen.y - (CENTER_FROM_BOTTOM_DP * density + navBarInset())
+        val size = (WINDOW_DP * density).roundToInt()
+        params.width = size
+        params.height = size
+        params.x = (centerX - size / 2f).roundToInt()
+        params.y = (centerY - size / 2f).roundToInt()
         runCatching { wm.updateViewLayout(view, params) }
         shown = true
+        // Drawn once into a GPU layer: the fade/scale then only blends that layer, no redraw per frame.
+        view.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         view.visibility = View.VISIBLE
         animateReveal(1f, SHOW_MS)
     }
@@ -121,7 +123,10 @@ class DismissTarget(context: Context, private val wm: WindowManager) {
             interpolator = DecelerateInterpolator()
             addUpdateListener {
                 view.reveal = it.animatedValue as Float
-                if (!shown && view.reveal == 0f) view.visibility = View.GONE
+                if (!shown && view.reveal == 0f) {
+                    view.visibility = View.GONE
+                    view.setLayerType(View.LAYER_TYPE_NONE, null)
+                }
             }
             start()
         }
@@ -137,25 +142,26 @@ class DismissTarget(context: Context, private val wm: WindowManager) {
     private class TargetView(context: Context) : View(context) {
         private val density = resources.displayMetrics.density
         private val radius = RADIUS_DP * density
-        private val slide = SLIDE_DP * density
         private val argb = ArgbEvaluator()
 
-        /** 0 = hidden, 1 = fully shown; fades everything and slides the circle up from below. */
+        /**
+         * 0 = hidden, 1 = fully shown: fades the target in and scales it up a little. Only view
+         * properties change, so no redraw (the content sits in a GPU layer while shown).
+         */
         var reveal = 0f
             set(value) {
                 field = value
                 alpha = value
-                invalidate()
+                val scale = REVEAL_SCALE + (1f - REVEAL_SCALE) * value
+                scaleX = scale
+                scaleY = scale
             }
         var magnet = 0f
             set(value) {
                 field = value
                 invalidate()
             }
-        /** Distance from the bottom of the window to the circle centre, in px. */
-        var centerFromBottom = 0f
 
-        private val scrim = Paint()
         private val circle = Paint(Paint.ANTI_ALIAS_FLAG)
         private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
@@ -169,16 +175,10 @@ class DismissTarget(context: Context, private val wm: WindowManager) {
             color = 0xFFFFFFFF.toInt()
         }
 
-        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-            scrim.shader = LinearGradient(0f, 0f, 0f, h.toFloat(), 0, SCRIM_COLOR, Shader.TileMode.CLAMP)
-        }
-
         override fun onDraw(canvas: Canvas) {
-            if (reveal <= 0f) return
-            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), scrim)
             val r = radius * (1f + MAGNET_GROW * magnet)
             val cx = width / 2f
-            val cy = height - centerFromBottom + (1f - reveal) * slide
+            val cy = height / 2f
             circle.color = argb.evaluate(magnet, IDLE_COLOR, ACTIVE_COLOR) as Int
             circle.setShadowLayer(r * 0.15f, 0f, r * 0.06f, 0x55000000)
             canvas.drawCircle(cx, cy, r, circle)
@@ -195,13 +195,13 @@ class DismissTarget(context: Context, private val wm: WindowManager) {
         private const val RADIUS_DP = 24
         /** Target centre above the bottom edge (plus the navigation bar). */
         private const val CENTER_FROM_BOTTOM_DP = 80
-        /** Window (and scrim) height above the navigation bar. */
-        private const val WINDOW_HEIGHT_DP = 190
-        private const val SLIDE_DP = 48
+        /** Square window around the target: the grown circle (about 62 dp) plus its shadow. */
+        private const val WINDOW_DP = 84
         private const val MAGNET_GROW = 0.3f
+        /** The target scales up from this while fading in. */
+        private const val REVEAL_SCALE = 0.7f
         private const val SHOW_MS = 180L
         private const val HIDE_MS = 150L
-        private const val SCRIM_COLOR = 0x99000000.toInt()
         private const val IDLE_COLOR = 0xA63C4043.toInt()
         private const val ACTIVE_COLOR = 0xFFEA4335.toInt()
 

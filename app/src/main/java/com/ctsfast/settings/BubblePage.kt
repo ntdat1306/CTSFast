@@ -2,6 +2,7 @@
 package com.ctsfast.settings
 
 import android.Manifest
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.os.Build
 import android.widget.Toast
@@ -30,6 +31,7 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -85,7 +87,23 @@ internal fun LazyListScope.bubblePage(refreshTick: Int) {
 private fun BubblePowerCard(refreshTick: Int) {
     val context = LocalContext.current
     val canDraw = remember(refreshTick) { Bubble.canDrawOverlays(context) }
-    var on by remember(refreshTick) { mutableStateOf(Bubble.isRunning) }
+    // The switch shows the user's wish, KEY_ENABLED, which every on/off path records (this switch,
+    // the X, the notification's "Tắt", the QS tile, the shortcut). Asking whether the service is
+    // running instead gives the wrong answer while it is still starting or stopping.
+    fun wanted() = Bubble.isEnabled(context) && Bubble.canDrawOverlays(context)
+    // One state for the life of the page, only re-read on resume: re-creating it there (as a keyed
+    // remember did) left the listener below updating a stale copy, so the switch stopped following
+    // a drag onto the X and the next tap did the opposite of what it showed.
+    var on by remember { mutableStateOf(wanted()) }
+    LaunchedEffect(refreshTick) { on = wanted() }
+    val prefs = remember { TriggerConfig.prefs(context) }
+    DisposableEffect(prefs) {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { p, key ->
+            if (key == BubbleSettings.KEY_ENABLED) on = p.getBoolean(key, false)
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
     var pendingEnable by remember { mutableStateOf(false) }
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         // Denied only hides the notification; the button still works.
@@ -168,6 +186,16 @@ private fun BubbleLookCard() {
     }
     var gradientOn by remember { mutableStateOf(prefs.getBoolean(BubbleSettings.KEY_GRADIENT, BubbleSettings.DEFAULT_GRADIENT)) }
     var glassOn by remember { mutableStateOf(prefs.getBoolean(BubbleSettings.KEY_GLASS, BubbleSettings.DEFAULT_GLASS)) }
+    fun storedVertical() = prefs.getFloat(BubbleSettings.KEY_Y, BubbleSettings.DEFAULT_Y).coerceIn(0f, 1f) * 100f
+    var vertical by remember { mutableFloatStateOf(storedVertical()) }
+    // The height also changes when the button is dragged or reset while this page is open: follow it.
+    DisposableEffect(prefs) {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == BubbleSettings.KEY_Y) vertical = storedVertical()
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
     val fill = BubbleSettings.resolveColor(context, colorChoice)
 
     Section("Giao diện", "Thay đổi áp dụng ngay cho nút đang hiện") {
@@ -262,6 +290,19 @@ private fun BubbleLookCard() {
             opacity = it
             prefs.edit().putInt(BubbleSettings.KEY_OPACITY, it.roundToInt()).apply()
         })
+        SliderRow(
+            "Vị trí dọc",
+            when (vertical.roundToInt()) {
+                0 -> "0% · trên cùng"
+                100 -> "100% · dưới cùng"
+                else -> "${vertical.roundToInt()}%"
+            },
+            vertical, 0..100, step = 1f,
+            onChange = {
+                vertical = it
+                prefs.edit().putFloat(BubbleSettings.KEY_Y, it / 100f).apply()
+            },
+        )
         TextButton(onClick = {
             prefs.edit()
                 .putInt(BubbleSettings.KEY_SIDE, BubbleSettings.DEFAULT_SIDE)

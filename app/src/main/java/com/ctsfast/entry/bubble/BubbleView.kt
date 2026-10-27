@@ -29,8 +29,10 @@ class BubbleView(context: Context) : View(context) {
      *  screen edge (while dragged: under the finger and on the dismiss target, away from any edge). */
     var centered = false
         set(value) {
+            if (field == value) return
             field = value
-            invalidate()
+            // Only the tab's drawing depends on it: don't redraw the (costlier) bubble for nothing.
+            if (style != BubbleSettings.STYLE_CIRCLE) invalidate()
         }
 
     /** Tab size (edge style) or bubble diameter (circle style) in px; set by the service. */

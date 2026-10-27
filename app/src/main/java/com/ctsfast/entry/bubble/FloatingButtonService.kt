@@ -550,10 +550,15 @@ class FloatingButtonService : Service() {
             t.show(dragScreen)
             val content = view?.contentHeight ?: 0f
             magnetScale = if (content > 0f) DismissTarget.HELD_BUTTON_FILL * t.activeDiameter / content else 1f
-            // A small button grows on the target: give it room so its own window doesn't clip it.
-            val grow = magnetScale.coerceAtLeast(1f)
-            params.width = ceil(baseW * grow).toInt()
-            params.height = ceil(baseH * grow).toInt()
+            // A small button grows on the target: give it room so its own window doesn't clip it. Only
+            // when the grown content really overflows the window (which is taller than the content,
+            // with room for the shadow): resizing the window means a new buffer and a full redraw,
+            // which made the start and end of every drag stutter.
+            val grow = (content * magnetScale / baseH).coerceAtLeast(1f)
+            if (grow > 1f) {
+                params.width = ceil(baseW * grow).toInt()
+                params.height = ceil(baseH * grow).toInt()
+            }
             // Edge style: keep the pill under the finger (and centred in a possibly bigger window).
             view?.centered = true
         }
