@@ -142,6 +142,29 @@ data class BubbleSettings(
         /** [GRADIENT_SHADE] stops: a lighter tint to a deeper shade of [fill] (top-left to bottom-right). */
         fun shadeColors(fill: Int): IntArray = intArrayOf(mix(fill, Color.WHITE, 0.3f), mix(fill, Color.BLACK, 0.22f))
 
+        /**
+         * The four colours of the fluid bubble's glow ([BubblePainter.drawBubble]), in order around the
+         * centre: right, bottom, left, top.
+         * - Google: the logo colours where the "G" icon has them (blue, green, yellow, red);
+         * - gradient on: the colour and three neighbouring hues, e.g. blue gives pink, cyan, blue and
+         *   violet like the reference design;
+         * - gradient off: light and deep shades of the one colour.
+         */
+        fun fluidPalette(choice: Int, fill: Int, gradientOn: Boolean): IntArray = when {
+            choice == COLOR_GOOGLE -> intArrayOf(GOOGLE_BLUE, GOOGLE_GREEN, GOOGLE_YELLOW, GOOGLE_RED)
+            gradientOn -> intArrayOf(shiftHue(fill, 90f), shiftHue(fill, -45f), fill, shiftHue(fill, 45f))
+            else -> intArrayOf(
+                mix(fill, Color.WHITE, 0.4f), mix(fill, Color.BLACK, 0.2f), fill, mix(fill, Color.WHITE, 0.2f),
+            )
+        }
+
+        private fun shiftHue(color: Int, degrees: Float): Int {
+            val hsv = FloatArray(3)
+            Color.colorToHSV(color, hsv)
+            hsv[0] = (hsv[0] + degrees + 360f) % 360f
+            return Color.HSVToColor(Color.alpha(color), hsv)
+        }
+
         private fun mix(a: Int, b: Int, t: Float): Int {
             fun ch(shift: Int) = ((a shr shift and 0xFF) * (1 - t) + (b shr shift and 0xFF) * t).toInt()
             return (a and 0xFF000000.toInt()) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
@@ -152,11 +175,12 @@ data class BubbleSettings(
             if (Color.luminance(fill) > 0.6f) 0xFF202124.toInt() else 0xFFFFFFFF.toInt()
 
         // Geometry at 100% size, shared by the overlay and the Settings preview.
-        const val PILL_WIDTH_DP = 6
+        /** Edge tab (flush with the screen edge), about 1:6 like the design. */
+        const val PILL_WIDTH_DP = 10
         const val PILL_HEIGHT_DP = 56
         const val EDGE_WINDOW_WIDTH_DP = 28
         const val EDGE_WINDOW_HEIGHT_DP = 76
-        const val CIRCLE_DIAMETER_DP = 52
+        const val CIRCLE_DIAMETER_DP = 44
         /** Room around the circle for its shadow (pushed past the screen edge when docked). */
         const val CIRCLE_PADDING_DP = 6
 

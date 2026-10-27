@@ -42,28 +42,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.painter.Painter
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.ctsfast.R
 import com.ctsfast.diagnostics.SystemChecks
 import com.ctsfast.entry.bubble.Bubble
+import com.ctsfast.entry.bubble.BubblePainter
 import com.ctsfast.entry.bubble.BubbleSettings
 import com.ctsfast.entry.bubble.QsTiles
 import com.ctsfast.trigger.TriggerConfig
@@ -190,6 +185,7 @@ private fun BubbleLookCard() {
         }
         BubblePreview(
             style, fill, BubbleSettings.gradientFor(colorChoice, gradientOn),
+            BubbleSettings.fluidPalette(colorChoice, fill, gradientOn),
             size.roundToInt(), opacity.roundToInt(), corner.roundToInt(), edgeHide.roundToInt(),
         )
         if (style == BubbleSettings.STYLE_CIRCLE) {
@@ -330,10 +326,13 @@ private fun ColorSwatch(
  */
 @Composable
 private fun BubblePreview(
-    style: Int, fillArgb: Int, gradient: Int, sizePct: Int, opacityPct: Int, cornerPct: Int, edgeHidePct: Int,
+    style: Int, fillArgb: Int, gradient: Int, palette: IntArray,
+    sizePct: Int, opacityPct: Int, cornerPct: Int, edgeHidePct: Int,
 ) {
-    val contrast = Color(BubbleSettings.glyphColorFor(fillArgb))
-    val glyphPainter = painterResource(R.drawable.ic_bubble_glyph)
+    // The overlay's own painter, so the preview is exactly what the button will look like.
+    val context = LocalContext.current
+    val painter = remember { BubblePainter(context) }
+    painter.setColors(fillArgb, gradient, palette)
     val shape = RoundedCornerShape(16.dp)
     Box(
         Modifier
@@ -344,40 +343,24 @@ private fun BubblePreview(
     ) {
         Canvas(Modifier.fillMaxWidth().height(140.dp).alpha(opacityPct / 100f)) {
             val scale = sizePct / 100f
-            if (style == BubbleSettings.STYLE_CIRCLE) {
-                val d = BubbleSettings.CIRCLE_DIAMETER_DP.dp.toPx() * scale
-                val r = d / 2f * cornerPct / 100f
-                // Same rule as FloatingButtonService: edgeHidePct% of the bubble lies past the edge.
-                val hidden = d * edgeHidePct / 100f
-                val y = size.height / 2f
-                for (center in listOf(Offset(d / 2f - hidden, y), Offset(size.width - d / 2f + hidden, y))) {
-                    val brush = fillBrush(gradient, fillArgb, circle = true, center - Offset(d / 2f, d / 2f), Size(d, d))
-                    drawBubbleShape(center, d, r, brush, contrast, glyphPainter)
-                }
-            } else {
-                val w = BubbleSettings.PILL_WIDTH_DP.dp.toPx() * scale
-                val h = BubbleSettings.PILL_HEIGHT_DP.dp.toPx() * scale
-                val edge = 2.dp.toPx()
-                for (x in listOf(edge, size.width - edge - w)) {
-                    val topLeft = Offset(x, (size.height - h) / 2f)
-                    val brush = fillBrush(gradient, fillArgb, circle = false, topLeft, Size(w, h))
-                    drawRoundRect(brush, topLeft, Size(w, h), CornerRadius(w / 2f))
-                    // Same thin outline as BubbleView, so light colours stay visible on light screens.
-                    drawRoundRect(contrast.copy(alpha = 0.8f), topLeft, Size(w, h), CornerRadius(w / 2f), style = Stroke(1.dp.toPx()))
+            val y = size.height / 2f
+            drawIntoCanvas { c ->
+                val canvas = c.nativeCanvas
+                if (style == BubbleSettings.STYLE_CIRCLE) {
+                    val d = BubbleSettings.CIRCLE_DIAMETER_DP.dp.toPx() * scale
+                    val r = d / 2f * cornerPct / 100f
+                    // Same rule as FloatingButtonService: edgeHidePct% of the bubble lies past the edge.
+                    val hidden = d * edgeHidePct / 100f
+                    painter.drawBubble(canvas, d / 2f - hidden, y, d, r)
+                    painter.drawBubble(canvas, size.width - d / 2f + hidden, y, d, r)
+                } else {
+                    val w = BubbleSettings.PILL_WIDTH_DP.dp.toPx() * scale
+                    val h = BubbleSettings.PILL_HEIGHT_DP.dp.toPx() * scale
+                    painter.drawTab(canvas, 0f, y, w, h, BubbleSettings.SIDE_LEFT)
+                    painter.drawTab(canvas, size.width, y, w, h, BubbleSettings.SIDE_RIGHT)
                 }
             }
         }
-    }
-}
-
-/** Same geometry as BubbleView's circle style: shadow, rounded shape, tinted magnifying glass. */
-private fun DrawScope.drawBubbleShape(center: Offset, d: Float, radius: Float, fill: Brush, glyph: Color, glyphPainter: Painter) {
-    val topLeft = Offset(center.x - d / 2f, center.y - d / 2f)
-    drawRoundRect(Color.Black.copy(alpha = 0.22f), topLeft + Offset(0f, d * 0.04f), Size(d, d), CornerRadius(radius))
-    drawRoundRect(fill, topLeft, Size(d, d), CornerRadius(radius))
-    // Same drawable as BubbleView, drawn over the shape's bounds and tinted the same way.
-    translate(topLeft.x, topLeft.y) {
-        with(glyphPainter) { draw(Size(d, d), colorFilter = ColorFilter.tint(glyph)) }
     }
 }
 

@@ -1,27 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Magnifying glass for the round bubble, in the style of the QS tile icon (ic_tile) but smaller, so
-     it sits inside the circle with room around it. The app draws the circle in the user's chosen colour
-     and tints this glyph white or dark for contrast. Drawn with bounds equal to the circle; the ring
-     and handle span about 4.5..19.3 of the 24-unit box (centred), then the group scales it to 80%. -->
+<!-- Four-point "AI sparkle" star for the round bubble: sharp tips, gently concave sides, about 40% of
+     the bubble's width (it spans 7.2..16.8 of the 24-unit box, centred). The app tints it white, or
+     dark on light colours, for contrast. Drawn with bounds equal to the bubble. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <group
-        android:pivotX="12"
-        android:pivotY="12"
-        android:scaleX="0.8"
-        android:scaleY="0.8">
-        <path
-            android:pathData="M10.6,5.6a5,5 0,1 1,0 10a5,5 0,1 1,0 -10z"
-            android:strokeWidth="2.2"
-            android:strokeColor="#FFFFFFFF"
-            android:fillColor="#00000000" />
-        <path
-            android:pathData="M14.4,14.4L18,18"
-            android:strokeWidth="2.6"
-            android:strokeLineCap="round"
-            android:strokeColor="#FFFFFFFF" />
-    </group>
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12,7.2Q13.15,10.85 16.8,12Q13.15,13.15 12,16.8Q10.85,13.15 7.2,12Q10.85,10.85 12,7.2Z" />
 </vector>

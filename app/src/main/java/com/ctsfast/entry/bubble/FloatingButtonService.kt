@@ -247,7 +247,12 @@ class FloatingButtonService : Service() {
         params.alpha = if (hidden) 0f else 1f
         v.style = settings.style
         // Re-resolved on every layout, so "system colour" follows theme changes (onConfigurationChanged).
-        v.setColor(BubbleSettings.resolveColor(this, settings.color), BubbleSettings.gradientFor(settings.color, settings.gradient))
+        val fill = BubbleSettings.resolveColor(this, settings.color)
+        v.setColor(
+            fill,
+            BubbleSettings.gradientFor(settings.color, settings.gradient),
+            BubbleSettings.fluidPalette(settings.color, fill, settings.gradient),
+        )
         v.side = settings.side
         v.alpha = settings.idleOpacityPct / 100f
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
