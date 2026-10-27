@@ -20,8 +20,8 @@ import com.ctsfast.R
 /**
  * Draws the floating button on a plain [Canvas], so the overlay ([BubbleView]) and the Settings
  * preview share one drawing and always look the same:
- * - [drawTab]: the edge style, a vertical tab flush with the screen edge: soft rounded corners on the
- *   inner side only, a flat side against the edge, a grip line in the middle and a soft glow;
+ * - [drawTab]: the edge style, "edge lighting": a thin glowing line against the screen edge, fading
+ *   out at both ends, with a soft glow of its colour;
  * - [drawBubble]: the round style, a "liquid glass" fluid bubble: a see-through glass disc with soft
  *   blobs of colour blending in its middle, light gathering at the rim, gloss highlights, a soft
  *   shadow and halo, and the sparkle glyph.
@@ -43,7 +43,6 @@ class BubblePainter(context: Context) {
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         maskFilter = BlurMaskFilter(TAB_GLOW_DP * density, BlurMaskFilter.Blur.NORMAL)
     }
-    private val grip = Paint(Paint.ANTI_ALIAS_FLAG)
     /** Thin outline, only for light colours that would vanish on a light screen. */
     private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -56,7 +55,6 @@ class BubblePainter(context: Context) {
     private val layer = Paint(Paint.ANTI_ALIAS_FLAG)
     private val path = Path()
     private val rect = RectF()
-    private val radii = FloatArray(8)
     private var lightFill = false
     /** Bubble: "liquid glass" ([drawBubble]); false draws a plain filled circle instead. */
     private var glass = true
@@ -75,50 +73,38 @@ class BubblePainter(context: Context) {
         glyph.setTint(contrast)
         // Slightly see-through, so the colours behind show faintly through the star.
         glyph.alpha = GLYPH_ALPHA
-        grip.color = (contrast and 0x00FFFFFF) or (GRIP_ALPHA shl 24)
         outline.color = (contrast and 0x00FFFFFF) or (0x80 shl 24)
-        glow.color = (mainColor and 0x00FFFFFF) or (TAB_GLOW_ALPHA shl 24)
+        glow.alpha = TAB_GLOW_ALPHA
     }
 
     /**
-     * Edge tab of [width] x [height] px, vertically centred on [cy]. [attachedSide] is the screen edge
-     * it is flush with (flat on that side, rounded on the other); null draws it free-floating,
-     * rounded all round (while it is dragged), centred on [cx].
+     * Edge style, "edge lighting": a thin glowing line [width] x [height] px, vertically centred on
+     * [cy], fading out at both ends, with a soft glow of its colour spreading into the screen.
+     * [attachedSide] is the screen edge it lies against (at [cx]); null draws it free-floating
+     * (while it is dragged), centred on [cx].
      */
     fun drawTab(canvas: Canvas, cx: Float, cy: Float, width: Float, height: Float, attachedSide: Int?) {
-        val r = (width * TAB_CORNER).coerceAtMost(height / 2f)
         val top = cy - height / 2f
         when (attachedSide) {
             BubbleSettings.SIDE_RIGHT -> rect.set(cx - width, top, cx, top + height)
             BubbleSettings.SIDE_LEFT -> rect.set(cx, top, cx + width, top + height)
             else -> rect.set(cx - width / 2f, top, cx + width / 2f, top + height)
         }
-        // Corner radii, clockwise from top-left: round only the corners away from the screen edge.
-        val left = if (attachedSide == BubbleSettings.SIDE_LEFT) 0f else r
-        val right = if (attachedSide == BubbleSettings.SIDE_RIGHT) 0f else r
-        radii.fill(0f)
-        radii[0] = left; radii[1] = left
-        radii[2] = right; radii[3] = right
-        radii[4] = right; radii[5] = right
-        radii[6] = left; radii[7] = left
-        path.reset()
-        path.addRoundRect(rect, radii, Path.Direction.CW)
-
-        canvas.drawPath(path, glow)
-        fill.shader = tabShader(rect)
-        fill.color = main
-        canvas.drawPath(path, fill)
+        val r = width / 2f
+        val fade = lineFade(rect)
+        // Glow: the same colours, blurred and wider, under the line. Light colours (e.g. white) would
+        // glow invisibly on a light screen, so they get a soft dark shadow instead.
+        val glowColors = if (lightFill) solid(LIGHT_LINE_SHADOW, rect) else lineColors(rect)
+        glow.shader = ComposeShader(glowColors, fade, PorterDuff.Mode.DST_IN)
+        val spread = width * GLOW_SPREAD
+        canvas.drawRoundRect(rect.left - spread, rect.top, rect.right + spread, rect.bottom, r + spread, r + spread, glow)
+        fill.shader = ComposeShader(lineColors(rect), lineFade(rect), PorterDuff.Mode.DST_IN)
+        canvas.drawRoundRect(rect, r, r, fill)
         fill.shader = null
-        if (lightFill) canvas.drawPath(path, outline)
-
-        // Grip: a short rounded vertical line in the middle of the tab.
-        val gw = width * GRIP_WIDTH
-        val gh = height * GRIP_HEIGHT
-        val gx = rect.centerX()
-        canvas.drawRoundRect(gx - gw / 2f, cy - gh / 2f, gx + gw / 2f, cy + gh / 2f, gw / 2f, gw / 2f, grip)
     }
 
-    private fun tabShader(r: RectF): Shader? {
+    /** The line's colours along its length: flat, a light-to-dark shade, or Google's four colours. */
+    private fun lineColors(r: RectF): Shader {
         val clamp = Shader.TileMode.CLAMP
         return when (gradient) {
             BubbleSettings.GRADIENT_GOOGLE -> LinearGradient(0f, r.top, 0f, r.bottom, BubbleSettings.GOOGLE_LINEAR, null, clamp)
@@ -126,9 +112,19 @@ class BubblePainter(context: Context) {
                 0f, r.top, 0f, r.bottom, BubbleSettings.GOOGLE_BAND_COLORS, BubbleSettings.GOOGLE_BAND_STOPS, clamp,
             )
             BubbleSettings.GRADIENT_SHADE -> LinearGradient(0f, r.top, 0f, r.bottom, BubbleSettings.shadeColors(main), null, clamp)
-            else -> null
+            else -> solid(main, r)
         }
     }
+
+    private fun solid(color: Int, r: RectF): Shader =
+        LinearGradient(0f, r.top, 0f, r.bottom, color, color, Shader.TileMode.CLAMP)
+
+    /** Alpha mask that fades the line in and out at both ends, like edge lighting. */
+    private fun lineFade(r: RectF): Shader = LinearGradient(
+        0f, r.top, 0f, r.bottom,
+        intArrayOf(0x00000000, 0xFF000000.toInt(), 0xFF000000.toInt(), 0x00000000),
+        floatArrayOf(0f, LINE_FADE, 1f - LINE_FADE, 1f), Shader.TileMode.CLAMP,
+    )
 
     /**
      * Round "liquid glass" fluid bubble of diameter [d] centred on ([cx], [cy]). Needs about
@@ -261,14 +257,15 @@ class BubblePainter(context: Context) {
     private fun withAlpha(color: Int, alpha: Int) = (color and 0x00FFFFFF) or (alpha shl 24)
 
     private companion object {
-        /** Tab corner radius as a share of its width (soft, nearly a half-round). */
-        const val TAB_CORNER = 0.8f
-        const val TAB_GLOW_DP = 5f
-        const val TAB_GLOW_ALPHA = 0x80
-        /** Grip line size as a share of the tab's width / height. */
-        const val GRIP_WIDTH = 0.26f
-        const val GRIP_HEIGHT = 0.34f
-        const val GRIP_ALPHA = 0xD9
+        /** Edge light: blur radius and strength of the glow around the line. */
+        const val TAB_GLOW_DP = 6f
+        const val TAB_GLOW_ALPHA = 0xCC
+        /** How far the glow reaches sideways, as a multiple of the line's width (before the blur). */
+        const val GLOW_SPREAD = 0.9f
+        /** Share of the line's length over which each end fades in. */
+        const val LINE_FADE = 0.22f
+        /** Glow for light colours, which would not show on a light screen: a soft dark shadow. */
+        const val LIGHT_LINE_SHADOW = 0x99000000.toInt()
         const val GLYPH_ALPHA = 0xEB
 
         /** See-through glass body (what is behind shows through), whiter at the top. */

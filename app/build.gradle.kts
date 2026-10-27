@@ -21,8 +21,8 @@ android {
         applicationId = "com.ctsfast"
         minSdk = 28
         targetSdk = 35
-        versionCode = 19
-        versionName = "1.18"
+        versionCode = 20
+        versionName = "1.19"
     }
 
     signingConfigs {

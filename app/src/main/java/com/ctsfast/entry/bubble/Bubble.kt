@@ -178,10 +178,10 @@ data class BubbleSettings(
             if (Color.luminance(fill) > 0.6f) 0xFF202124.toInt() else 0xFFFFFFFF.toInt()
 
         // Geometry at 100% size, shared by the overlay and the Settings preview.
-        /** Edge tab (flush with the screen edge), 1:6 like the design. */
-        const val PILL_WIDTH_DP = 8
+        /** Edge style ("edge lighting"): a thin glowing line along the screen edge. */
+        const val PILL_WIDTH_DP = 3
         const val PILL_HEIGHT_DP = 48
-        /** Touch window around the tab: wider than the tab so it is easy to hit, room for its glow. */
+        /** Touch window around the line: much wider than it so it is easy to hit, room for its glow. */
         const val EDGE_WINDOW_WIDTH_DP = 28
         const val EDGE_WINDOW_HEIGHT_DP = 68
         const val CIRCLE_DIAMETER_DP = 44

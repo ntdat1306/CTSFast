@@ -32,6 +32,7 @@ import android.view.SurfaceControl
 import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.Toast
@@ -221,6 +222,36 @@ class FloatingButtonService : Service() {
         resources.displayMetrics.let { Point(it.widthPixels, it.heightPixels) }
     }
 
+    /**
+     * Highest the button may go: just below the status bar (and any camera cutout up there), like
+     * Messenger chat heads, so it never sits on the status bar. Measured as if the bar were shown,
+     * even while a full-screen app hides it, so the button doesn't jump around.
+     */
+    private fun topLimit(): Int = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        wm.currentWindowMetrics.windowInsets
+            .getInsetsIgnoringVisibility(WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout()).top
+    } else {
+        @SuppressLint("InternalInsetResource", "DiscouragedApi")
+        val id = resources.getIdentifier("status_bar_height", "dimen", "android")
+        if (id > 0) resources.getDimensionPixelSize(id) else (24 * resources.displayMetrics.density).roundToInt()
+    }
+
+    /**
+     * Lowest the button's bottom may go: just above the navigation bar (3-button bar or gesture
+     * handle), measured as if shown, like [topLimit]. 0 inset when the bar is on a side (landscape).
+     */
+    private fun bottomLimit(screenHeight: Int): Int = screenHeight - if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        wm.currentWindowMetrics.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars()).bottom
+    } else {
+        @SuppressLint("InternalInsetResource", "DiscouragedApi")
+        val id = resources.getIdentifier("navigation_bar_height", "dimen", "android")
+        if (id > 0) resources.getDimensionPixelSize(id) else 0
+    }
+
+    /** Window y for a [fraction] (0..1) of the room between [top] and [bottom] (the window's bottom edge). */
+    private fun yFor(fraction: Float, top: Int, bottom: Int, windowHeight: Int): Int =
+        (top + fraction * (bottom - windowHeight - top).coerceAtLeast(0)).roundToInt()
+
     /** Recomputes size/position from [settings] into [params] and the view (does not touch WM). */
     private fun updateGeometry() {
         val v = view ?: return
@@ -242,7 +273,7 @@ class FloatingButtonService : Service() {
             v.invalidate()
         }
         params.x = dockedX(settings.side, screen.x)
-        params.y = (settings.yFraction * (screen.y - params.height)).roundToInt()
+        params.y = yFor(settings.yFraction, topLimit(), bottomLimit(screen.y), params.height)
         params.alpha = if (hidden) 0f else 1f
         v.style = settings.style
         // Re-resolved on every layout, so "system colour" follows theme changes (onConfigurationChanged).
@@ -291,6 +322,9 @@ class FloatingButtonService : Service() {
         private val toY: Int,
         vx: Float,
         vy: Float,
+        /** The bounce must keep the button between these (below the status bar, above the navigation bar). */
+        private val minY: Int,
+        private val maxY: Int,
         private val onDone: () -> Unit,
     ) : Choreographer.FrameCallback {
         private var x = params.x.toFloat()
@@ -330,7 +364,7 @@ class FloatingButtonService : Service() {
                 return
             }
             params.x = x.roundToInt()
-            params.y = y.roundToInt()
+            params.y = y.roundToInt().coerceIn(minY, maxY.coerceAtLeast(minY))
             runCatching { wm.updateViewLayout(v, params) }
             choreographer.postFrameCallback(this)
         }
@@ -444,6 +478,9 @@ class FloatingButtonService : Service() {
         private var baseH = 0
         /** Screen size, read once per drag: asking the window manager on every move costs time. */
         private var dragScreen = Point()
+        /** [topLimit] / [bottomLimit] for this drag: the button stays between the status and navigation bars. */
+        private var dragTop = 0
+        private var dragBottom = 0
         /** Button scale once held on the target, so it fits inside the circle whatever its size setting. */
         private var magnetScale = 1f
         private var dragging = false
@@ -489,7 +526,8 @@ class FloatingButtonService : Service() {
                     if (!dragging && (abs(dx) > slop || abs(dy) > slop) && !longPressed) beginDrag()
                     if (dragging) {
                         fingerX = (startX + dx).roundToInt().coerceIn(0, dragScreen.x - baseW)
-                        fingerY = (startY + dy).roundToInt().coerceIn(0, dragScreen.y - baseH)
+                        fingerY = (startY + dy).roundToInt()
+                            .coerceIn(dragTop, (dragBottom - baseH).coerceAtLeast(dragTop))
                         updateMagnet()
                         placeButton()
                     }
@@ -540,6 +578,8 @@ class FloatingButtonService : Service() {
             baseW = params.width
             baseH = params.height
             dragScreen = screenSize()
+            dragTop = topLimit()
+            dragBottom = bottomLimit(dragScreen.y)
             val t = target?.takeIf { settings.dragToDismiss && it.attached }
             dismissEnabled = t != null
             // Switched off: a drag only moves the button, exactly as before the X existed.
@@ -728,13 +768,14 @@ class FloatingButtonService : Service() {
                 params.x + params.width / 2 < screen.x / 2 -> BubbleSettings.SIDE_LEFT
                 else -> BubbleSettings.SIDE_RIGHT
             }
-            val maxY = (screen.y - params.height).coerceAtLeast(1)
-            val toY = (params.y + vy * GLIDE_SECONDS).roundToInt().coerceIn(0, maxY)
-            val yFraction = toY.toFloat() / maxY
+            val top = dragTop
+            val maxY = (dragBottom - params.height).coerceAtLeast(top)
+            val toY = (params.y + vy * GLIDE_SECONDS).roundToInt().coerceIn(top, maxY)
+            val yFraction = if (maxY > top) (toY - top).toFloat() / (maxY - top) else 0f
             settings = settings.copy(side = side, yFraction = yFraction)
             view?.side = side
             cancelSettle()
-            settle = Settle(dockedX(side, screen.x), toY, vx, vy) {
+            settle = Settle(dockedX(side, screen.x), toY, vx, vy, minY = top, maxY = maxY) {
                 // Lay out from the settings even if side and height are unchanged (then the prefs
                 // write below is a no-op and the change listener never fires).
                 applyLayout()

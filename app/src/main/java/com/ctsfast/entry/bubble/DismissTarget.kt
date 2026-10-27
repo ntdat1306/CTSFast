@@ -168,11 +168,12 @@ class DismissTarget(context: Context, private val wm: WindowManager) {
             strokeWidth = 1.5f * density
             color = 0x8CFFFFFF.toInt()
         }
+        /** The X: a light stroke, slightly see-through, so it does not look heavy on the light circle. */
         private val cross = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = 2.5f * density
+            strokeWidth = 1.75f * density
             strokeCap = Paint.Cap.ROUND
-            color = 0xFFFFFFFF.toInt()
+            color = 0xD9FFFFFF.toInt()
         }
 
         override fun onDraw(canvas: Canvas) {
@@ -180,10 +181,10 @@ class DismissTarget(context: Context, private val wm: WindowManager) {
             val cx = width / 2f
             val cy = height / 2f
             circle.color = argb.evaluate(magnet, IDLE_COLOR, ACTIVE_COLOR) as Int
-            circle.setShadowLayer(r * 0.15f, 0f, r * 0.06f, 0x55000000)
+            circle.setShadowLayer(r * 0.15f, 0f, r * 0.06f, 0x26000000)
             canvas.drawCircle(cx, cy, r, circle)
             canvas.drawCircle(cx, cy, r, ring)
-            val arm = r * 0.32f
+            val arm = r * 0.28f
             canvas.drawLine(cx - arm, cy - arm, cx + arm, cy + arm, cross)
             canvas.drawLine(cx - arm, cy + arm, cx + arm, cy - arm, cross)
         }
@@ -202,7 +203,8 @@ class DismissTarget(context: Context, private val wm: WindowManager) {
         private const val REVEAL_SCALE = 0.7f
         private const val SHOW_MS = 180L
         private const val HIDE_MS = 150L
-        private const val IDLE_COLOR = 0xA63C4043.toInt()
+        /** Idle circle: a light, see-through grey (like Messenger), not a heavy dark disc. */
+        private const val IDLE_COLOR = 0x263C4043
         private const val ACTIVE_COLOR = 0xFFEA4335.toInt()
 
         /** Button centre closer than this to the target centre snaps onto it... */

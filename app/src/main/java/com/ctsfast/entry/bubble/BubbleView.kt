@@ -8,8 +8,8 @@ import android.view.View
 
 /**
  * The floating button's view, in one of two styles (drawn by [BubblePainter]):
- * - [BubbleSettings.STYLE_EDGE]: a tab flush with the screen edge (the window around it is wider
- *   than the tab so it is easy to hit without covering much of the screen);
+ * - [BubbleSettings.STYLE_EDGE]: a thin glowing line along the screen edge, "edge lighting" (the
+ *   window around it is wider than the line so it is easy to hit without covering much of the screen);
  * - [BubbleSettings.STYLE_CIRCLE]: a frosted "gradient fluid" bubble with a four-point sparkle star.
  */
 @SuppressLint("ViewConstructor")
@@ -25,7 +25,7 @@ class BubbleView(context: Context) : View(context) {
             invalidate()
         }
 
-    /** Edge style: draw the tab free-floating in the middle of the window instead of flush with the
+    /** Edge style: draw the line free-floating in the middle of the window instead of against the
      *  screen edge (while dragged: under the finger and on the dismiss target, away from any edge). */
     var centered = false
         set(value) {
