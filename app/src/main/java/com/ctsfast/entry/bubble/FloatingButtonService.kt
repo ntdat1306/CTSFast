@@ -234,7 +234,6 @@ class FloatingButtonService : Service() {
             params.width = box
             params.height = box
             v.diameter = diameter
-            v.cornerRadius = diameter / 2f * settings.cornerPct / 100f
         } else {
             params.width = (BubbleSettings.EDGE_WINDOW_WIDTH_DP * d * scale).roundToInt()
             params.height = (BubbleSettings.EDGE_WINDOW_HEIGHT_DP * d * scale).roundToInt()
@@ -252,6 +251,7 @@ class FloatingButtonService : Service() {
             fill,
             BubbleSettings.gradientFor(settings.color, settings.gradient),
             BubbleSettings.fluidPalette(settings.color, fill, settings.gradient),
+            settings.glass,
         )
         v.side = settings.side
         v.alpha = settings.idleOpacityPct / 100f
@@ -265,12 +265,13 @@ class FloatingButtonService : Service() {
     private fun dockedX(side: Int, screenWidth: Int): Int {
         val left = side == BubbleSettings.SIDE_LEFT
         if (settings.style != BubbleSettings.STYLE_CIRCLE) return if (left) 0 else screenWidth - params.width
-        // Docked against the edge: the shadow padding plus edgeHidePct% of the bubble lie past the
-        // screen edge (FLAG_LAYOUT_NO_LIMITS allows it). Mirrored exactly for left and right.
+        // How far the window lies past the screen edge (FLAG_LAYOUT_NO_LIMITS allows it); mirrored
+        // exactly for left and right. See BubbleSettings.circleEdgeShift.
         val scale = settings.sizePct / 100f * resources.displayMetrics.density
         val diameter = BubbleSettings.CIRCLE_DIAMETER_DP * scale
         val padding = BubbleSettings.CIRCLE_PADDING_DP * scale
-        val shift = (padding + diameter * settings.edgeHidePct / 100f).roundToInt()
+        val gap = BubbleSettings.CIRCLE_EDGE_GAP_DP * resources.displayMetrics.density
+        val shift = BubbleSettings.circleEdgeShift(diameter, padding, gap, settings.edgeHidePct).roundToInt()
         return if (left) -shift else screenWidth - params.width + shift
     }
 

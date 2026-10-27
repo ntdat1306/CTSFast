@@ -160,13 +160,14 @@ private fun BubbleLookCard() {
         val system = if (BubbleSettings.systemColorAvailable) listOf(BubbleSettings.COLOR_SYSTEM to "Theo hệ thống") else emptyList()
         system + BubbleSettings.PALETTE
     }
-    var corner by remember {
-        mutableFloatStateOf(prefs.getInt(BubbleSettings.KEY_CORNER, BubbleSettings.DEFAULT_CORNER).toFloat())
-    }
     var edgeHide by remember {
-        mutableFloatStateOf(prefs.getInt(BubbleSettings.KEY_EDGE_HIDE, BubbleSettings.DEFAULT_EDGE_HIDE).toFloat())
+        mutableFloatStateOf(
+            prefs.getInt(BubbleSettings.KEY_EDGE_HIDE, BubbleSettings.DEFAULT_EDGE_HIDE)
+                .coerceIn(BubbleSettings.EDGE_HIDE_RANGE).toFloat()
+        )
     }
     var gradientOn by remember { mutableStateOf(prefs.getBoolean(BubbleSettings.KEY_GRADIENT, BubbleSettings.DEFAULT_GRADIENT)) }
+    var glassOn by remember { mutableStateOf(prefs.getBoolean(BubbleSettings.KEY_GLASS, BubbleSettings.DEFAULT_GLASS)) }
     val fill = BubbleSettings.resolveColor(context, colorChoice)
 
     Section("Giao diện", "Thay đổi áp dụng ngay cho nút đang hiện") {
@@ -185,32 +186,42 @@ private fun BubbleLookCard() {
         }
         BubblePreview(
             style, fill, BubbleSettings.gradientFor(colorChoice, gradientOn),
-            BubbleSettings.fluidPalette(colorChoice, fill, gradientOn),
-            size.roundToInt(), opacity.roundToInt(), corner.roundToInt(), edgeHide.roundToInt(),
+            BubbleSettings.fluidPalette(colorChoice, fill, gradientOn), glassOn,
+            size.roundToInt(), opacity.roundToInt(), edgeHide.roundToInt(),
         )
         if (style == BubbleSettings.STYLE_CIRCLE) {
-            SliderRow(
-                "Bo góc",
-                when (corner.roundToInt()) {
-                    100 -> "100% · tròn"
-                    0 -> "0% · vuông"
-                    else -> "${corner.roundToInt()}%"
+            SwitchRow(
+                title = "Hiệu ứng kính",
+                subtitle = if (glassOn) {
+                    "Bong bóng kính trong, quầng màu toả tròn, viền sáng"
+                } else {
+                    "Tắt: hình tròn nền trơn theo màu đã chọn"
                 },
-                corner, BubbleSettings.CORNER_RANGE, step = 5f,
+                checked = glassOn,
                 onChange = {
-                    corner = it
-                    prefs.edit().putInt(BubbleSettings.KEY_CORNER, it.roundToInt()).apply()
+                    glassOn = it
+                    prefs.edit().putBoolean(BubbleSettings.KEY_GLASS, it).apply()
                 },
             )
+            val edgePos = edgeHide.roundToInt()
             SliderRow(
-                "Ẩn vào mép", if (edgeHide.roundToInt() == 0) "0% · sát mép" else "${edgeHide.roundToInt()}%",
+                "Vị trí so với mép",
+                when {
+                    edgePos > 0 -> "$edgePos% · ẩn vào mép"
+                    edgePos < 0 -> "$edgePos% · vào trong"
+                    else -> "0% · sát mép"
+                },
                 edgeHide, BubbleSettings.EDGE_HIDE_RANGE, step = 5f,
                 onChange = {
                     edgeHide = it
                     prefs.edit().putInt(BubbleSettings.KEY_EDGE_HIDE, it.roundToInt()).apply()
                 },
             )
-            Hint("Phần trăm bong bóng nằm khuất ngoài cạnh màn hình, áp dụng như nhau cho mép trái và mép phải. Phần còn lộ ra vẫn chạm được.")
+            Hint(
+                "Dịch bong bóng theo phần trăm đường kính, như nhau cho mép trái và mép phải. 0%: sát mép. " +
+                    "Số dương: đẩy dần ra ngoài mép, 50% là khuất đúng một nửa (phần còn lộ ra vẫn chạm được). " +
+                    "Số âm: kéo dần vào trong màn hình (thấy cả bóng đổ phía mép), -50% là cách mép nửa bong bóng."
+            )
         }
         Text(
             "Màu: ${colors.firstOrNull { it.first == colorChoice }?.second ?: "Tuỳ chỉnh"}",
@@ -322,17 +333,17 @@ private fun ColorSwatch(
 
 /**
  * True-size preview against a mock screen: the button is drawn docked on BOTH the left and right
- * edge (clipped like a real screen edge) so corner radius and edge hiding can be checked for both sides.
+ * edge (clipped like a real screen edge) so edge hiding can be checked for both sides.
  */
 @Composable
 private fun BubblePreview(
-    style: Int, fillArgb: Int, gradient: Int, palette: IntArray,
-    sizePct: Int, opacityPct: Int, cornerPct: Int, edgeHidePct: Int,
+    style: Int, fillArgb: Int, gradient: Int, palette: IntArray, glass: Boolean,
+    sizePct: Int, opacityPct: Int, edgeHidePct: Int,
 ) {
     // The overlay's own painter, so the preview is exactly what the button will look like.
     val context = LocalContext.current
     val painter = remember { BubblePainter(context) }
-    painter.setColors(fillArgb, gradient, palette)
+    painter.setColors(fillArgb, gradient, palette, glass)
     val shape = RoundedCornerShape(16.dp)
     Box(
         Modifier
@@ -348,11 +359,13 @@ private fun BubblePreview(
                 val canvas = c.nativeCanvas
                 if (style == BubbleSettings.STYLE_CIRCLE) {
                     val d = BubbleSettings.CIRCLE_DIAMETER_DP.dp.toPx() * scale
-                    val r = d / 2f * cornerPct / 100f
-                    // Same rule as FloatingButtonService: edgeHidePct% of the bubble lies past the edge.
-                    val hidden = d * edgeHidePct / 100f
-                    painter.drawBubble(canvas, d / 2f - hidden, y, d, r)
-                    painter.drawBubble(canvas, size.width - d / 2f + hidden, y, d, r)
+                    val pad = BubbleSettings.CIRCLE_PADDING_DP.dp.toPx() * scale
+                    // Same docking rule as FloatingButtonService: the bubble's centre is half its
+                    // window in from the edge, minus how far the window lies past the edge.
+                    val gap = BubbleSettings.CIRCLE_EDGE_GAP_DP.dp.toPx()
+                    val inset = pad + d / 2f - BubbleSettings.circleEdgeShift(d, pad, gap, edgeHidePct)
+                    painter.drawBubble(canvas, inset, y, d)
+                    painter.drawBubble(canvas, size.width - inset, y, d)
                 } else {
                     val w = BubbleSettings.PILL_WIDTH_DP.dp.toPx() * scale
                     val h = BubbleSettings.PILL_HEIGHT_DP.dp.toPx() * scale

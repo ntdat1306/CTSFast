@@ -58,11 +58,18 @@ class BubblePainter(context: Context) {
     private val rect = RectF()
     private val radii = FloatArray(8)
     private var lightFill = false
+    /** Bubble: "liquid glass" ([drawBubble]); false draws a plain filled circle instead. */
+    private var glass = true
 
-    fun setColors(mainColor: Int, gradient: Int, palette: IntArray) {
+    /**
+     * [gradient] (a GRADIENT_* kind) fills the tab, and the bubble when [glass] is off; [palette] is
+     * the glass bubble's colour glow.
+     */
+    fun setColors(mainColor: Int, gradient: Int, palette: IntArray, glass: Boolean) {
         main = mainColor
         this.gradient = gradient
         this.palette = palette
+        this.glass = glass
         val contrast = BubbleSettings.glyphColorFor(mainColor)
         lightFill = contrast != Color.WHITE
         glyph.setTint(contrast)
@@ -124,23 +131,23 @@ class BubblePainter(context: Context) {
     }
 
     /**
-     * "Liquid glass" fluid bubble of diameter [d] centred on ([cx], [cy]); [corner] is the corner
-     * radius in px (d / 2 = circle). Needs about [BubbleSettings.CIRCLE_PADDING_DP] of room around it
-     * for the halo and shadow.
+     * Round "liquid glass" fluid bubble of diameter [d] centred on ([cx], [cy]). Needs about
+     * [BubbleSettings.CIRCLE_PADDING_DP] of room around it for the halo and shadow.
      *
      * Android cannot blur what lies behind an overlay window (and doing it live would cost battery
      * whenever the screen changes), so the glass is drawn: a see-through body, colour blobs inside,
      * light gathering at the thick rim, a gloss at the top-left and a reflection at the bottom-right.
      */
-    fun drawBubble(canvas: Canvas, cx: Float, cy: Float, d: Float, corner: Float) {
+    fun drawBubble(canvas: Canvas, cx: Float, cy: Float, d: Float) {
         val r = d / 2f
         val clamp = Shader.TileMode.CLAMP
 
         // Halo and shadow, outside the glass only (the body is see-through, they must not tint it).
         // Sized to fade out inside the window's padding so they never end in a hard edge.
+        // Kept small and light: a soft hint of depth rather than a heavy drop shadow.
         val pad = BubbleSettings.CIRCLE_PADDING_DP * density * (d / (BubbleSettings.CIRCLE_DIAMETER_DP * density))
-        val drop = pad * 0.25f
-        val outerR = r + pad - drop
+        val drop = pad * SHADOW_DROP
+        val outerR = r + pad * SHADOW_SPREAD
         val inner = (r * 0.92f) / outerR
         val edge = r / outerR
         layer.shader = RadialGradient(
@@ -150,14 +157,17 @@ class BubblePainter(context: Context) {
         canvas.drawCircle(cx, cy + drop, outerR, layer)
         layer.shader = RadialGradient(
             cx, cy, outerR,
-            intArrayOf(0, 0, withAlpha(main, 0x40), 0), floatArrayOf(0f, inner, edge, 1f), clamp,
+            intArrayOf(0, 0, withAlpha(main, HALO_ALPHA), 0), floatArrayOf(0f, inner, edge, 1f), clamp,
         )
         canvas.drawCircle(cx, cy, outerR, layer)
 
         rect.set(cx - r, cy - r, cx + r, cy + r)
-        val rc = corner.coerceIn(0f, r)
+        if (!glass) {
+            drawPlainBubble(canvas, cx, cy, r)
+            return
+        }
         path.reset()
-        path.addRoundRect(rect, rc, rc, Path.Direction.CW)
+        path.addCircle(cx, cy, r, Path.Direction.CW)
         val save = canvas.save()
         canvas.clipPath(path)
 
@@ -224,6 +234,30 @@ class BubblePainter(context: Context) {
         glyph.draw(canvas)
     }
 
+    /**
+     * Glass off: a plain circle in the colour (or its gradient: a light-to-dark shade, Google's sweep
+     * or four segments), with the glyph. [rect] holds the circle's bounds.
+     */
+    private fun drawPlainBubble(canvas: Canvas, cx: Float, cy: Float, r: Float) {
+        val clamp = Shader.TileMode.CLAMP
+        val sx = cx + SWEEP_NUDGE
+        val sy = cy + SWEEP_NUDGE
+        fill.shader = when (gradient) {
+            BubbleSettings.GRADIENT_GOOGLE -> SweepGradient(sx, sy, BubbleSettings.GOOGLE_SWEEP, null)
+            BubbleSettings.GRADIENT_GOOGLE_BLOCKS ->
+                SweepGradient(sx, sy, BubbleSettings.GOOGLE_SEGMENT_COLORS, BubbleSettings.GOOGLE_SEGMENT_STOPS)
+            BubbleSettings.GRADIENT_SHADE ->
+                LinearGradient(rect.left, rect.top, rect.right, rect.bottom, BubbleSettings.shadeColors(main), null, clamp)
+            else -> null
+        }
+        fill.color = main
+        canvas.drawCircle(cx, cy, r, fill)
+        fill.shader = null
+        if (lightFill) canvas.drawCircle(cx, cy, r, outline)
+        glyph.setBounds((cx - r).toInt(), (cy - r).toInt(), (cx + r).toInt(), (cy + r).toInt())
+        glyph.draw(canvas)
+    }
+
     private fun withAlpha(color: Int, alpha: Int) = (color and 0x00FFFFFF) or (alpha shl 24)
 
     private companion object {
@@ -240,7 +274,12 @@ class BubblePainter(context: Context) {
         /** See-through glass body (what is behind shows through), whiter at the top. */
         const val GLASS_TOP = 0x40FFFFFF
         const val GLASS_BOTTOM = 0x14F2F5FF
-        const val SHADOW_COLOR = 0x33000000
+        const val SHADOW_COLOR = 0x1A000000
+        /** Tint of the halo round the bubble, in its colour. */
+        const val HALO_ALPHA = 0x26
+        /** Shadow reach and downward offset, as shares of the window padding. */
+        const val SHADOW_SPREAD = 0.6f
+        const val SHADOW_DROP = 0.12f
 
         /** Radius of the colour glow, as a share of the bubble radius (leaves a clear glass rim). */
         const val GLOW_RADIUS = 0.86f

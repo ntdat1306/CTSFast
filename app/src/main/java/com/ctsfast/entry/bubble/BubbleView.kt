@@ -39,21 +39,14 @@ class BubbleView(context: Context) : View(context) {
     var diameter = 0f
     /** Height of what is drawn (bubble or tab), in px. */
     val contentHeight: Float get() = if (style == BubbleSettings.STYLE_CIRCLE) diameter else pillHeight
-    /** Circle style: corner radius in px; diameter / 2 draws a circle, 0 a square. */
-    var cornerRadius = Float.MAX_VALUE
-        set(value) {
-            field = value
-            invalidate()
-        }
-
     private val painter = BubblePainter(context)
 
     /**
      * [fillColor] is the tab fill and the glyph/grip contrast; [gradient] (a GRADIENT_* kind) the
      * tab's gradient; [palette] the bubble's colour blobs ([BubbleSettings.fluidPalette]).
      */
-    fun setColor(fillColor: Int, gradient: Int, palette: IntArray) {
-        painter.setColors(fillColor, gradient, palette)
+    fun setColor(fillColor: Int, gradient: Int, palette: IntArray, glass: Boolean) {
+        painter.setColors(fillColor, gradient, palette, glass)
         invalidate()
     }
 
@@ -67,7 +60,7 @@ class BubbleView(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         if (contentHidden) return
         if (style == BubbleSettings.STYLE_CIRCLE) {
-            painter.drawBubble(canvas, width / 2f, height / 2f, diameter, cornerRadius)
+            painter.drawBubble(canvas, width / 2f, height / 2f, diameter)
             return
         }
         val cy = height / 2f

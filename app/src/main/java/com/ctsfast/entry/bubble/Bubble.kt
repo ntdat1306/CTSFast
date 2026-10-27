@@ -29,14 +29,17 @@ data class BubbleSettings(
     /** Bring the button back when CTS closes instead of after [restoreMs]; needs Usage access. */
     val restoreOnCtsClose: Boolean,
     val startOnBoot: Boolean,
-    /** Circle style only: corner radius as % of half the size (100 = circle, 0 = square). */
-    val cornerPct: Int,
-    /** Circle style only: % of the bubble width pushed past the screen edge (same on left and right). */
+    /**
+     * Circle style only: position relative to the screen edge, in % of the bubble's diameter (same on
+     * left and right): positive pushes it past the edge, negative moves it in. See [circleEdgeShift].
+     */
     val edgeHidePct: Int,
     /** Dragging shows an X at the bottom; dropping or flinging the button onto it turns it off. */
     val dragToDismiss: Boolean,
     /** Draw the colour as a gradient (see [gradientFor]) instead of a flat fill. */
     val gradient: Boolean,
+    /** Circle style only: "liquid glass" bubble; off, a plain filled circle. */
+    val glass: Boolean,
 ) {
     companion object {
         const val KEY_ENABLED = "bubble_enabled"
@@ -50,10 +53,10 @@ data class BubbleSettings(
         const val KEY_RESTORE_MS = "bubble_restore_ms"
         const val KEY_RESTORE_ON_CTS_CLOSE = "bubble_restore_on_cts_close"
         const val KEY_START_ON_BOOT = "bubble_start_on_boot"
-        const val KEY_CORNER = "bubble_corner_pct"
         const val KEY_EDGE_HIDE = "bubble_edge_hide_pct"
         const val KEY_DRAG_DISMISS = "bubble_drag_dismiss"
         const val KEY_GRADIENT = "bubble_gradient"
+        const val KEY_GLASS = "bubble_glass"
 
         const val STYLE_EDGE = 0
         const val STYLE_CIRCLE = 1
@@ -175,11 +178,12 @@ data class BubbleSettings(
             if (Color.luminance(fill) > 0.6f) 0xFF202124.toInt() else 0xFFFFFFFF.toInt()
 
         // Geometry at 100% size, shared by the overlay and the Settings preview.
-        /** Edge tab (flush with the screen edge), about 1:6 like the design. */
-        const val PILL_WIDTH_DP = 10
-        const val PILL_HEIGHT_DP = 56
+        /** Edge tab (flush with the screen edge), 1:6 like the design. */
+        const val PILL_WIDTH_DP = 8
+        const val PILL_HEIGHT_DP = 48
+        /** Touch window around the tab: wider than the tab so it is easy to hit, room for its glow. */
         const val EDGE_WINDOW_WIDTH_DP = 28
-        const val EDGE_WINDOW_HEIGHT_DP = 76
+        const val EDGE_WINDOW_HEIGHT_DP = 68
         const val CIRCLE_DIAMETER_DP = 44
         /** Room around the circle for its shadow (pushed past the screen edge when docked). */
         const val CIRCLE_PADDING_DP = 6
@@ -195,22 +199,38 @@ data class BubbleSettings(
         /** On by default; without Usage access the button simply keeps using [restoreMs]. */
         const val DEFAULT_RESTORE_ON_CTS_CLOSE = true
         const val DEFAULT_START_ON_BOOT = true
-        const val DEFAULT_CORNER = 100
         const val DEFAULT_EDGE_HIDE = 0
         const val DEFAULT_DRAG_DISMISS = true
         const val DEFAULT_GRADIENT = false
+        const val DEFAULT_GLASS = true
 
         val SIZE_RANGE = 60..180
         val OPACITY_RANGE = 15..100
         val RESTORE_RANGE = 300..15000
-        val CORNER_RANGE = 0..100
-        val EDGE_HIDE_RANGE = 0..60
+        /**
+         * "Vị trí so với mép": negative moves the bubble in from the edge, positive hides it into the
+         * edge. Older versions allowed 0..60%; saved values outside the range load clamped.
+         */
+        val EDGE_HIDE_RANGE = -50..50
+
+        /** At 0%, the gap between the bubble and the screen edge (none: it sits right against it). */
+        const val CIRCLE_EDGE_GAP_DP = 0
+
+        /**
+         * How far the bubble's window (a [diameter] bubble plus [padding] all round for its shadow)
+         * lies past the screen edge when docked, in px (negative: the window sits that far in).
+         * At 0% the bubble sits [gap] away from the edge (its shadow side pushed off); each percent of
+         * [edgeHidePct] then moves it 1% of its diameter, into the edge (positive: with no gap, 50%
+         * hides exactly half of it) or towards the middle (negative, bringing its shadow into view).
+         */
+        fun circleEdgeShift(diameter: Float, padding: Float, gap: Float, edgeHidePct: Int): Float =
+            padding - gap + diameter * edgeHidePct / 100f
 
         /** Keys whose change must reload settings in a running button. */
         val LIVE_KEYS = setOf(
             KEY_STYLE, KEY_COLOR, KEY_SIDE, KEY_Y, KEY_SIZE, KEY_OPACITY, KEY_HIDE_CAPTURE, KEY_RESTORE_MS,
-            KEY_RESTORE_ON_CTS_CLOSE, KEY_CORNER, KEY_EDGE_HIDE, KEY_DRAG_DISMISS,
-            KEY_GRADIENT,
+            KEY_RESTORE_ON_CTS_CLOSE, KEY_EDGE_HIDE, KEY_DRAG_DISMISS,
+            KEY_GRADIENT, KEY_GLASS,
         )
 
         fun load(context: Context): BubbleSettings {
@@ -226,10 +246,10 @@ data class BubbleSettings(
                 restoreMs = p.getInt(KEY_RESTORE_MS, DEFAULT_RESTORE_MS).coerceIn(RESTORE_RANGE),
                 restoreOnCtsClose = p.getBoolean(KEY_RESTORE_ON_CTS_CLOSE, DEFAULT_RESTORE_ON_CTS_CLOSE),
                 startOnBoot = p.getBoolean(KEY_START_ON_BOOT, DEFAULT_START_ON_BOOT),
-                cornerPct = p.getInt(KEY_CORNER, DEFAULT_CORNER).coerceIn(CORNER_RANGE),
                 edgeHidePct = p.getInt(KEY_EDGE_HIDE, DEFAULT_EDGE_HIDE).coerceIn(EDGE_HIDE_RANGE),
                 dragToDismiss = p.getBoolean(KEY_DRAG_DISMISS, DEFAULT_DRAG_DISMISS),
                 gradient = p.getBoolean(KEY_GRADIENT, DEFAULT_GRADIENT),
+                glass = p.getBoolean(KEY_GLASS, DEFAULT_GLASS),
             )
         }
     }
