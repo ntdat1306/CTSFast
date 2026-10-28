@@ -286,7 +286,7 @@ data class BubbleSettings(
             else -> arrayOf(Blob(0.45f, 0.50f, fill, 0.58f))
         }
 
-        private fun mix(a: Int, b: Int, t: Float): Int {
+        fun mix(a: Int, b: Int, t: Float): Int {
             fun ch(shift: Int) = ((a shr shift and 0xFF) * (1 - t) + (b shr shift and 0xFF) * t).toInt()
             return (a and 0xFF000000.toInt()) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
         }

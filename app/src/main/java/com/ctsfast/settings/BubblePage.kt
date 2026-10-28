@@ -346,7 +346,7 @@ private fun BubbleLook() {
                     GroupDivider()
                     SwitchRow(
                         title = "Quầng sáng",
-                        subtitle = if (haloOn) "Quầng lavender toả quanh bong bóng" else "Tắt: chỉ còn bóng đổ nhẹ",
+                        subtitle = if (haloOn) "Quầng theo màu nút toả quanh bong bóng" else "Tắt: chỉ còn bóng đổ nhẹ",
                         checked = haloOn,
                         onChange = {
                             haloOn = it

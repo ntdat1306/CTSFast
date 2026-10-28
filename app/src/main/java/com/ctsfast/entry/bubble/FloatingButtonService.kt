@@ -333,6 +333,7 @@ class FloatingButtonService : Service() {
         v.style = settings.style
         // Re-resolved on every layout, so "system colour" follows theme changes (onConfigurationChanged).
         val fill = BubbleSettings.resolveColor(this, settings.color, settings.randomPalette)
+        halo?.setTint(fill)
         v.setColor(
             fill,
             BubbleSettings.gradientFor(settings.color, settings.gradient),

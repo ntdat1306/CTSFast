@@ -101,6 +101,27 @@ class BubblePainter(context: Context) {
         this.core = core
         this.quad = quad
         lightFill = BubbleSettings.glyphColorFor(mainColor) != Color.WHITE
+        setHaloTint(mainColor)
+        return true
+    }
+
+    /** Colour (rgb) of the halo round the orb and of its shadow: see [setHaloTint]. */
+    private var haloRgb = HALO_RGB
+    private var shadowRgb = SHADOW_RGB
+
+    /**
+     * Tints the halo and shadow ([drawDesignHalo], the fitted halo) with the button's [color]: the
+     * glow in the colour itself, the shadow a deeper shade of it, like the design's lavender pair.
+     * A light colour (Trắng sữa) keeps the design's lavender, as its own glow would vanish on a
+     * light screen. Returns whether the tint changed.
+     */
+    fun setHaloTint(color: Int): Boolean {
+        val light = BubbleSettings.glyphColorFor(color) != Color.WHITE
+        val halo = if (light) HALO_RGB else color and 0x00FFFFFF
+        val shadow = if (light) SHADOW_RGB else BubbleSettings.mix(color, Color.BLACK, SHADOW_DEEPEN) and 0x00FFFFFF
+        if (halo == haloRgb && shadow == shadowRgb) return false
+        haloRgb = halo
+        shadowRgb = shadow
         return true
     }
 
@@ -356,7 +377,7 @@ class BubblePainter(context: Context) {
         val haloR = d * sqrt(2f)
         layer.shader = RadialGradient(
             cx, cy + 0.18f * d, haloR,
-            intArrayOf(lavender(HALO_RGB, 0.30f), lavender(HALO_RGB, 0.12f), lavender(HALO_RGB, 0f)),
+            intArrayOf(lavender(haloRgb, 0.30f), lavender(haloRgb, 0.12f), lavender(haloRgb, 0f)),
             floatArrayOf(0f, 0.38f, 0.66f), clamp,
         )
         canvas.drawCircle(cx, cy + 0.18f * d, haloR * 0.66f, layer)
@@ -368,7 +389,7 @@ class BubblePainter(context: Context) {
         val stops = FloatArray(falloff.size) { ((r + (it - 2) * sigma).coerceAtLeast(0f)) / shadowR }
         layer.shader = RadialGradient(
             cx, cy + 0.2f * d, shadowR,
-            IntArray(falloff.size) { lavender(SHADOW_RGB, 0.22f * falloff[it]) }, stops, clamp,
+            IntArray(falloff.size) { lavender(shadowRgb, 0.22f * falloff[it]) }, stops, clamp,
         )
         canvas.drawCircle(cx, cy + 0.2f * d, shadowR, layer)
         layer.shader = null
@@ -385,7 +406,7 @@ class BubblePainter(context: Context) {
         val shadowR = r + pad - drop
         layer.shader = RadialGradient(
             cx, cy + drop, shadowR,
-            intArrayOf(SHADOW, SHADOW, 0x1A6070C8, 0x086070C8, 0),
+            intArrayOf(withAlpha(shadowRgb, 0x38), withAlpha(shadowRgb, 0x38), withAlpha(shadowRgb, 0x1A), withAlpha(shadowRgb, 0x08), 0),
             floatArrayOf(0f, (r * 0.9f) / shadowR, (r + 0.4f * (shadowR - r)) / shadowR, (r + 0.75f * (shadowR - r)) / shadowR, 1f),
             clamp,
         )
@@ -398,7 +419,7 @@ class BubblePainter(context: Context) {
         val haloR = r + pad - lift
         layer.shader = RadialGradient(
             cx, cy + lift, haloR,
-            intArrayOf(HALO, HALO, 0x0F8092E8, 0),
+            intArrayOf(withAlpha(haloRgb, 0x24), withAlpha(haloRgb, 0x24), withAlpha(haloRgb, 0x0F), 0),
             floatArrayOf(0f, r / haloR, (r + 0.5f * (haloR - r)) / haloR, 1f),
             clamp,
         )
@@ -631,8 +652,13 @@ class BubblePainter(context: Context) {
         private const val STRIP_WIDTH = 4f
         private const val STRIP_INSET = 14f
         private const val STRIP_GLASS_BLUR = 2.2f
+        /** The design's lavender halo and shadow: the tint for light colours, and the starting one. */
         private const val HALO_RGB = 0x8092E8
         private const val SHADOW_RGB = 0x6070C8
+        /** How much darker than the halo the shadow is (the design's pair differs about this much). */
+        private const val SHADOW_DEEPEN = 0.25f
+
+        private fun withAlpha(rgb: Int, alpha: Int) = (alpha shl 24) or (rgb and 0x00FFFFFF)
 
         private const val OPAQUE = 0xFF000000.toInt()
         /** The shell of every style (orb, plain bubble, edge bar) in the dark theme: deep blue-grey glass. */
@@ -651,9 +677,7 @@ class BubblePainter(context: Context) {
         private const val DARK_STAR_LUMINANCE = 0.12f
         /** Outer hairline (ink at 10%) that keeps the edge on white screens. */
         private const val HAIRLINE = 0x1A12141A
-        /** Shadow (rgb 96,112,200 at 22%) and halo (rgb 128,146,232) colours, never black. */
-        private const val SHADOW = 0x386070C8
-        private const val HALO = 0x248092E8
+        /** The bar's lavender shadow (rgb 96,112,200), never black. */
         private const val BAR_SHADOW = 0x476070C8
         /** Strip colour for light colours (Trắng sữa), whose own colour would not show on the milk. */
         private const val LIGHT_STRIP = 0xFFE4E6F0.toInt()

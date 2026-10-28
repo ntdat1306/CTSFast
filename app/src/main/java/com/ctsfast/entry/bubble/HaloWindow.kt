@@ -69,6 +69,11 @@ class HaloWindow(context: Context, private val wm: WindowManager) {
         attached = false
     }
 
+    /** Tints the halo with the button's [color] ([BubblePainter.setHaloTint]); one redraw when it changes. */
+    fun setTint(color: Int) {
+        if (view.painter.setHaloTint(color)) view.invalidate()
+    }
+
     /** Sizes the halo for an orb [diameter] px across, or removes it (null: the edge style). */
     fun setDiameter(diameter: Float?) {
         if (!attached) return
@@ -142,7 +147,7 @@ class HaloWindow(context: Context, private val wm: WindowManager) {
 
     @SuppressLint("ViewConstructor")
     private class HaloView(context: Context) : View(context) {
-        private val painter = BubblePainter(context)
+        val painter = BubblePainter(context)
         var diameter = 0f
         var contentHidden = false
             set(value) {
