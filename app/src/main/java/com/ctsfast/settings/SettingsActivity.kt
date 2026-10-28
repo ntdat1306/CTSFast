@@ -3,24 +3,15 @@ package com.ctsfast.settings
 
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalContext
 import androidx.profileinstaller.ProfileInstaller
 import com.ctsfast.entry.TriggerRunner
 import com.ctsfast.entry.bubble.Bubble
@@ -50,7 +41,7 @@ class SettingsActivity : ComponentActivity() {
         // profile installer that it would have run is invoked here instead (off the main thread).
         Thread({ ProfileInstaller.writeProfile(applicationContext) }, "profile-installer").start()
         setContent {
-            CtsFastTheme {
+            HaloTheme {
                 SettingsScreen(
                     page = page,
                     onNavigate = {
@@ -100,17 +91,4 @@ class SettingsActivity : ComponentActivity() {
                 .putExtra(EXTRA_PAGE, page.name)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
     }
-}
-
-@Composable
-private fun CtsFastTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
-    val context = LocalContext.current
-    val scheme = when {
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
-            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        dark -> darkColorScheme()
-        else -> lightColorScheme()
-    }
-    MaterialTheme(colorScheme = scheme, content = content)
 }

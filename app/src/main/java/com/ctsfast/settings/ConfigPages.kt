@@ -84,18 +84,18 @@ private fun AccessibilityCard(refreshTick: Int) {
         StatusLine(
             "Dịch vụ trợ năng",
             when {
-                a11yEnabled && TriggerAccessibilityService.running -> "đã bật, đang chạy"
-                a11yEnabled -> "đã bật"
-                else -> "chưa bật"
+                a11yEnabled && TriggerAccessibilityService.running -> "Đã bật, đang chạy"
+                a11yEnabled -> "Đã bật"
+                else -> "Chưa bật"
             },
             if (a11yEnabled) true else null,
         )
         StatusLine(
             "CTS Fast bỏ qua tối ưu pin",
             when (battery) {
-                true -> "có"
-                false -> "không"
-                null -> "không xác định"
+                true -> "Có"
+                false -> "Không"
+                null -> "Không xác định"
             },
             battery,
         )
@@ -120,7 +120,7 @@ private fun AdvancedCard() {
     var flagsText by remember { mutableStateOf(prefs.getInt(TriggerConfig.KEY_FLAGS, TriggerConfig.DEFAULT_FLAGS).toString()) }
 
     Section("Thử nghiệm", "Chỉ đổi khi biết mình đang làm gì") {
-        StatusLine("Chữ ký đã resolve", CtsTrigger.signature ?: "chưa (resolve ở lần gọi đầu)", CtsTrigger.signature != null)
+        StatusLine("Chữ ký đã resolve", CtsTrigger.signature ?: "Chưa (resolve ở lần gọi đầu)", CtsTrigger.signature != null)
         OutlinedTextField(
             value = tag,
             onValueChange = {

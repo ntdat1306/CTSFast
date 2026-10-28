@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.CTSFast" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">@android:color/white</item>
+        <!-- Halo screen background, so the window shows no flash before Compose draws. -->
+        <item name="android:windowBackground">@color/halo_bg</item>
     </style>
 </resources>

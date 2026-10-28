@@ -35,6 +35,7 @@ import android.view.ViewConfiguration
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
 import android.widget.Toast
 import com.ctsfast.R
 import com.ctsfast.diagnostics.ProcessClock
@@ -65,6 +66,10 @@ class FloatingButtonService : Service() {
     private var view: BubbleView? = null
     /** The X at the bottom of the screen that turns the button off when it is dropped onto it. */
     private var target: DismissTarget? = null
+    /** The orb's full halo, in its own untouchable window under the button's (round style). */
+    private var halo: HaloWindow? = null
+    /** Extra fade of the halo, 0 while the button sits on the X. */
+    private var haloFade = 1f
     private lateinit var params: WindowManager.LayoutParams
     private lateinit var settings: BubbleSettings
     private var hidden = false
@@ -80,6 +85,24 @@ class FloatingButtonService : Service() {
     private val restore = Runnable {
         view?.contentHidden = false
         setHidden(false)
+    }
+
+    /** Touched in the last [IDLE_DELAY_MS]: shown at full opacity instead of the idle one. */
+    private var awake = false
+
+    /** Dims the button to its idle opacity, [IDLE_DELAY_MS] after the last touch (one short animation). */
+    private val fadeToIdle = Runnable {
+        awake = false
+        view?.animate()
+            ?.alpha(settings.idleOpacityPct / 100f)
+            ?.setInterpolator(DecelerateInterpolator())
+            ?.setDuration(FADE_MS)
+            ?.start()
+    }
+
+    private fun scheduleIdle() {
+        handler.removeCallbacks(fadeToIdle)
+        handler.postDelayed(fadeToIdle, IDLE_DELAY_MS)
     }
 
     private val ctsWatcher by lazy { CtsCloseWatcher(this, handler) { restore.run() } }
@@ -129,6 +152,8 @@ class FloatingButtonService : Service() {
             runCatching { wm.removeView(it) }
         }
         view = null
+        halo?.detach()
+        halo = null
         target?.detach()
         target = null
         super.onDestroy()
@@ -201,10 +226,13 @@ class FloatingButtonService : Service() {
         }
         val v = BubbleView(this)
         v.setOnTouchListener(TouchHandler())
+        // Press, fade and drag animations change the button's look: the halo follows every frame.
+        v.animate().setUpdateListener { syncHalo() }
         view = v
-        updateGeometry()
-        // Added first so the button's window stacks above it.
+        // Added first so the button's window stacks above them (the halo above the X).
         target = DismissTarget(this, wm).also { it.attach() }
+        halo = HaloWindow(this, wm).also { it.attach() }
+        updateGeometry()
         try {
             wm.addView(v, params)
         } catch (e: Exception) {
@@ -213,6 +241,7 @@ class FloatingButtonService : Service() {
             stopSelf()
             return
         }
+        syncHalo()
         Log.i(TAG, "floating button shown")
     }
 
@@ -265,7 +294,13 @@ class FloatingButtonService : Service() {
             params.width = box
             params.height = box
             v.diameter = diameter
+            // "Quầng sáng" on: the full halo in its own window (or the fitted one if that window
+            // could not be added); off: no halo window, and only the light shadow in this one.
+            halo?.setDiameter(if (settings.halo) diameter else null)
+            v.glow = settings.halo
+            v.fittedHalo = !settings.halo || halo?.attached != true
         } else {
+            halo?.setDiameter(null)
             params.width = (BubbleSettings.EDGE_WINDOW_WIDTH_DP * d * scale).roundToInt()
             params.height = (BubbleSettings.EDGE_WINDOW_HEIGHT_DP * d * scale).roundToInt()
             v.pillWidth = BubbleSettings.PILL_WIDTH_DP * d * scale
@@ -277,15 +312,16 @@ class FloatingButtonService : Service() {
         params.alpha = if (hidden) 0f else 1f
         v.style = settings.style
         // Re-resolved on every layout, so "system colour" follows theme changes (onConfigurationChanged).
-        val fill = BubbleSettings.resolveColor(this, settings.color)
+        val fill = BubbleSettings.resolveColor(this, settings.color, settings.randomPalette)
         v.setColor(
             fill,
             BubbleSettings.gradientFor(settings.color, settings.gradient),
-            BubbleSettings.fluidPalette(settings.color, fill, settings.gradient),
+            BubbleSettings.orbCore(settings.color, fill, settings.gradient, settings.randomPalette),
             settings.glass,
+            settings.randomPalette,
         )
         v.side = settings.side
-        v.alpha = settings.idleOpacityPct / 100f
+        v.alpha = if (awake) 1f else settings.idleOpacityPct / 100f
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             // Keep the system back gesture from stealing drags that start on the button.
             v.systemGestureExclusionRects = listOf(Rect(0, 0, params.width, params.height))
@@ -309,7 +345,7 @@ class FloatingButtonService : Service() {
     private fun applyLayout() {
         val v = view ?: return
         updateGeometry()
-        runCatching { wm.updateViewLayout(v, params) }
+        layoutButton(v)
     }
 
     /**
@@ -365,7 +401,7 @@ class FloatingButtonService : Service() {
             }
             params.x = x.roundToInt()
             params.y = y.roundToInt().coerceIn(minY, maxY.coerceAtLeast(minY))
-            runCatching { wm.updateViewLayout(v, params) }
+            layoutButton(v)
             choreographer.postFrameCallback(this)
         }
     }
@@ -390,7 +426,27 @@ class FloatingButtonService : Service() {
         } else {
             params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
         }
+        layoutButton(v)
+        // Hiding the halo is part of the tap (see onTap): only its return is handled here.
+        if (!hide) halo?.restoreAfterCapture()
+    }
+
+    /** Applies [params] to the button's window, and moves the halo with it. */
+    private fun layoutButton(v: View) {
         runCatching { wm.updateViewLayout(v, params) }
+        syncHalo()
+    }
+
+    /** Puts the halo round the button's orb, with the button's current opacity and scale. */
+    private fun syncHalo() {
+        val v = view ?: return
+        halo?.follow(
+            params.x + params.width / 2f,
+            params.y + params.height / 2f,
+            v.alpha * haloFade,
+            v.scaleX,
+            v.scaleY,
+        )
     }
 
     // ---- Trigger --------------------------------------------------------------------------------
@@ -413,6 +469,11 @@ class FloatingButtonService : Service() {
                 fire(t0)
             }
         }
+        // The halo's window must be out of the screenshot too: it is hidden in parallel, and the
+        // commit wait below only fires once both the button and the halo are gone.
+        var waiting = 2
+        val gone = { if (--waiting == 0) go.run() }
+        if (halo?.hideForCapture(mainExecutor) { gone() } != true) waiting--
         // Window alpha 0 + not touchable: lets touches reach CTS beneath (untrusted-touch rules).
         // It is applied by WindowManager on its own schedule, so it alone does NOT guarantee the
         // button is gone from the next screenshot (verified: CTS still captured it).
@@ -423,7 +484,7 @@ class FloatingButtonService : Service() {
         val surface = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) v.rootSurfaceControl else null
         if (surface != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val t = SurfaceControl.Transaction()
-            t.addTransactionCommittedListener(mainExecutor) { go.run() }
+            t.addTransactionCommittedListener(mainExecutor) { gone() }
             surface.applyTransactionOnDraw(t)
             // Safety net if no frame gets drawn for some reason.
             handler.postDelayed(go, HIDE_TIMEOUT_MS)
@@ -517,7 +578,7 @@ class FloatingButtonService : Service() {
                     startY = params.y
                     dragging = false
                     longPressed = false
-                    v.alpha = 1f
+                    press(v)
                     handler.postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -555,7 +616,8 @@ class FloatingButtonService : Service() {
                             v.performClick()
                         }
                     }
-                    v.alpha = settings.idleOpacityPct / 100f
+                    if (!dragging) release(v)
+                    scheduleIdle()
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     handler.removeCallbacks(longPress)
@@ -564,17 +626,48 @@ class FloatingButtonService : Service() {
                         endDrag()
                         settleAndSave(0f, 0f)
                     } else {
+                        release(v)
                         interruptedSettle?.land() ?: applyLayout()
                     }
                     interruptedSettle = null
+                    scheduleIdle()
                 }
             }
             return true
         }
 
+        /**
+         * Finger down: back to full opacity at once (120 ms), and the orb squashes like a drop of
+         * water (the edge bar stays put: squashing would lift it off the screen edge).
+         */
+        private fun press(v: View) {
+            handler.removeCallbacks(fadeToIdle)
+            awake = true
+            val squash = settings.style == BubbleSettings.STYLE_CIRCLE
+            v.animate()
+                .alpha(1f)
+                .scaleX(if (squash) PRESS_SCALE_X else 1f)
+                .scaleY(if (squash) PRESS_SCALE_Y else 1f)
+                .setInterpolator(DecelerateInterpolator())
+                .setDuration(BRIGHTEN_MS)
+                .start()
+        }
+
+        /** Finger up without a drag: the squash springs back with a little overshoot. */
+        private fun release(v: View) {
+            v.animate()
+                .scaleX(1f)
+                .scaleY(1f)
+                .setInterpolator(OvershootInterpolator(BOUNCE_TENSION))
+                .setDuration(BOUNCE_MS)
+                .start()
+        }
+
         private fun beginDrag() {
             dragging = true
             handler.removeCallbacks(longPress)
+            // The press animation gives way: from here placeButton() sets scale and opacity.
+            view?.animate()?.cancel()
             baseW = params.width
             baseH = params.height
             dragScreen = screenSize()
@@ -696,7 +789,8 @@ class FloatingButtonService : Service() {
 
         /**
          * Centres the window on the finger position, pulled towards the target by [magnetProgress],
-         * and scales / fades the button towards its held-on-target look by the same amount.
+         * and scales / fades the button from its lifted drag look ([DRAG_SCALE]) towards its
+         * held-on-target look by the same amount.
          */
         private fun placeButton() {
             val v = view ?: return
@@ -710,11 +804,13 @@ class FloatingButtonService : Service() {
             }
             params.x = (cx - params.width / 2f).roundToInt()
             params.y = (cy - params.height / 2f).roundToInt()
-            val scale = 1f + (magnetScale - 1f) * p
+            val scale = DRAG_SCALE + (magnetScale - DRAG_SCALE) * p
             v.scaleX = scale
             v.scaleY = scale
             v.alpha = 1f - (1f - DismissTarget.HELD_BUTTON_ALPHA) * p
-            runCatching { wm.updateViewLayout(v, params) }
+            // On the X, the red ring takes the halo's place.
+            haloFade = 1f - p
+            layoutButton(v)
         }
 
         /** Drag over without turning off: drop the magnet and the target, leave the button at the finger. */
@@ -723,10 +819,15 @@ class FloatingButtonService : Service() {
             magnetAnim = null
             magnetized = false
             magnetProgress = 0f
+            haloFade = 1f
             view?.let {
                 it.centered = false
-                it.scaleX = 1f
-                it.scaleY = 1f
+                it.animate()
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setInterpolator(DecelerateInterpolator())
+                    .setDuration(BRIGHTEN_MS)
+                    .start()
             }
             target?.magnet = 0f
             target?.hide()
@@ -747,6 +848,7 @@ class FloatingButtonService : Service() {
             target?.hide()
             v.animate()
                 .scaleX(0f).scaleY(0f).alpha(0f)
+                .setInterpolator(DecelerateInterpolator())
                 .setDuration(DISMISS_MS)
                 .withEndAction {
                     Toast.makeText(this@FloatingButtonService, "Đã tắt nút nổi", Toast.LENGTH_SHORT).show()
@@ -795,6 +897,21 @@ class FloatingButtonService : Service() {
         private const val MAGNET_MS = 140L
         private const val FLING_MS = 200L
         private const val DISMISS_MS = 160L
+
+        // Touch feedback, all short view-property animations (nothing runs while the button is idle).
+        /** Finger down: the orb squashes to this, like a drop of water... */
+        private const val PRESS_SCALE_X = 0.9f
+        private const val PRESS_SCALE_Y = 0.86f
+        /** ...and springs back from it with this overshoot. */
+        private const val BOUNCE_TENSION = 2.5f
+        private const val BOUNCE_MS = 320L
+        /** Back to full opacity this fast on a touch. */
+        private const val BRIGHTEN_MS = 120L
+        /** Lifted while dragged. */
+        private const val DRAG_SCALE = 1.08f
+        /** Dimmed to the idle opacity this long after the last touch, over [FADE_MS]. */
+        private const val IDLE_DELAY_MS = 2000L
+        private const val FADE_MS = 300L
 
         // Release glide (Settle): a slightly bouncy spring, about 0.35 s to come to rest.
         private const val SPRING_STIFFNESS = 350f

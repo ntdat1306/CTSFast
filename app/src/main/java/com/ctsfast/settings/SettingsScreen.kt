@@ -2,57 +2,51 @@
 package com.ctsfast.settings
 
 import androidx.activity.compose.BackHandler
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.ctsfast.R
 import kotlin.math.roundToInt
-
-internal val OkColor = Color(0xFF2E7D32)
-internal val BadColor = Color(0xFFC62828)
-internal val UnknownColor = Color(0xFF8D6E00)
 
 /** Sub-pages reachable from the home list. `null` page = home. */
 enum class SettingsPage(val title: String) {
-    BUBBLE("Nút nổi"),
+    BUBBLE("Bong bóng"),
     ASSISTANT("Trợ lý & Google app"),
     TRIGGER("Khi gọi CTS"),
     ACCESSIBILITY("Trợ năng & chạy nền"),
@@ -65,7 +59,6 @@ enum class SettingsPage(val title: String) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     page: SettingsPage?,
@@ -76,33 +69,31 @@ fun SettingsScreen(
     BackHandler(enabled = page != null) { onNavigate(null) }
     // Saveable, so it also survives rotation / process recreation.
     val homeListState = rememberLazyListState()
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(page?.title ?: "CTS Fast") },
-                navigationIcon = {
-                    if (page != null) {
-                        IconButton(onClick = { onNavigate(null) }) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Quay lại")
-                        }
-                    }
-                },
-            )
-        },
-    ) { padding ->
+    // The floating button's on/off state, shared by the home card, its checklist and the Bubble page.
+    val power = rememberBubblePower(refreshTick)
+    // Edge to edge: the list scrolls under the system bars, its content stays clear of them.
+    val insets = WindowInsets.safeDrawing.asPaddingValues()
+    val direction = LocalLayoutDirection.current
+    Box(Modifier.fillMaxSize().background(Halo.colors.bg)) {
         key(page) {
             // The home list keeps its scroll position across visits to sub-pages (homeListState lives
             // outside key()); each sub-page starts from the top every time it is opened.
             val listState = if (page == null) homeListState else rememberLazyListState()
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize().padding(padding),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = insets.calculateStartPadding(direction) + 20.dp,
+                    top = insets.calculateTopPadding() + if (page == null) 28.dp else 20.dp,
+                    end = insets.calculateEndPadding(direction) + 20.dp,
+                    bottom = insets.calculateBottomPadding() + 40.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(24.dp),
             ) {
+                item { Header(page, onNavigate, power) }
                 when (page) {
-                    null -> homePage(refreshTick, onTestTrigger, onNavigate)
-                    SettingsPage.BUBBLE -> bubblePage(refreshTick)
+                    null -> homePage(refreshTick, power, onTestTrigger, onNavigate)
+                    SettingsPage.BUBBLE -> bubblePage(refreshTick, power)
                     SettingsPage.ASSISTANT -> assistantPage(refreshTick)
                     SettingsPage.TRIGGER -> triggerPage()
                     SettingsPage.ACCESSIBILITY -> accessibilityPage(refreshTick)
@@ -110,137 +101,196 @@ fun SettingsScreen(
                     SettingsPage.ADVANCED -> advancedPage()
                     SettingsPage.GUIDE -> guidePage()
                 }
-                item { Spacer(Modifier.height(16.dp)) }
             }
+        }
+        // The screen's background behind the status bar, so scrolled content doesn't run under its icons.
+        Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(Halo.colors.bg))
+    }
+}
+
+/** Home: the app name and a help button. Sub-page: back button and title (the Bubble page adds its on/off switch). */
+@Composable
+private fun Header(page: SettingsPage?, onNavigate: (SettingsPage?) -> Unit, power: BubblePower) {
+    if (page == null) {
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("CTS Fast", style = MaterialTheme.typography.headlineMedium, color = Halo.colors.ink, modifier = Modifier.weight(1f))
+            RoundIconButton(R.drawable.ic_halo_help, "Hướng dẫn") { onNavigate(SettingsPage.GUIDE) }
+        }
+        return
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        RoundIconButton(R.drawable.ic_halo_back, "Quay lại") { onNavigate(null) }
+        Text(
+            page.title,
+            style = MaterialTheme.typography.titleLarge,
+            color = Halo.colors.ink,
+            modifier = Modifier.weight(1f).padding(start = 12.dp),
+        )
+        if (page == SettingsPage.BUBBLE) {
+            HaloSwitch(power.on, power::set, Modifier.semantics { contentDescription = "Bật nút nổi" })
         }
     }
 }
 
-// ---- Home menu (OriginOS-style grouped list) -----------------------------------------------------
+/** 44 dp white round button with a 22 dp icon. */
+@Composable
+private fun RoundIconButton(@DrawableRes icon: Int, label: String, onClick: () -> Unit) {
+    FilledIconButton(
+        onClick = onClick,
+        modifier = Modifier.size(44.dp),
+        colors = IconButtonDefaults.filledIconButtonColors(containerColor = Halo.colors.surface, contentColor = Halo.colors.ink),
+    ) {
+        Icon(painterResource(icon), contentDescription = label, modifier = Modifier.size(22.dp))
+    }
+}
+
+// ---- Home menu (grouped list) -------------------------------------------------------------------
 
 internal class MenuEntry(
-    val icon: ImageVector,
-    val tint: Color,
+    @param:DrawableRes val icon: Int,
+    /** Accent tile (everyday settings) or a grey one (history, help, advanced). */
+    val accent: Boolean,
     val title: String,
     val subtitle: String?,
     val onClick: () -> Unit,
 )
 
-/** A rounded group of rows: coloured icon, wrapping title, optional status line, chevron. */
+/** A titled card of rows: icon tile, wrapping title, optional status line, chevron. */
 @Composable
-internal fun MenuGroup(entries: List<MenuEntry>) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-    ) {
-        entries.forEachIndexed { index, e ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = e.onClick)
-                    .padding(horizontal = 18.dp, vertical = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(e.icon, contentDescription = null, tint = e.tint, modifier = Modifier.size(28.dp))
-                Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
-                    // No maxLines: long titles wrap instead of being cut off.
-                    Text(e.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Normal)
-                    if (e.subtitle != null) {
-                        Text(
-                            e.subtitle,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                Icon(
-                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.outline,
-                )
-            }
-            if (index < entries.lastIndex) {
-                // Inset divider that starts under the text, like the system settings list.
-                HorizontalDivider(
-                    modifier = Modifier.padding(start = 62.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                )
+internal fun MenuGroup(title: String, entries: List<MenuEntry>) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Overline(title)
+        HaloCard {
+            entries.forEachIndexed { index, e ->
+                NavRow(e.title, e.subtitle, e.onClick, icon = e.icon, accent = e.accent)
+                // Inset divider that starts under the text, past the icon tile.
+                if (index < entries.lastIndex) GroupDivider(start = 70.dp)
             }
         }
+    }
+}
+
+/** A row that opens something: optional icon tile, title (no maxLines: long titles wrap), status line, chevron. */
+@Composable
+internal fun NavRow(
+    title: String,
+    subtitle: String?,
+    onClick: () -> Unit,
+    @DrawableRes icon: Int? = null,
+    accent: Boolean = true,
+) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(RowPadding),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        if (icon != null) IconTile(icon, accent)
+        RowText(title, subtitle, Modifier.weight(1f))
+        Icon(painterResource(R.drawable.ic_halo_chevron), contentDescription = null, tint = Halo.colors.ink2, modifier = Modifier.size(20.dp))
+    }
+}
+
+/** A row's title and one line of supporting text. */
+@Composable
+internal fun RowText(title: String, subtitle: String?, modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(title, style = MaterialTheme.typography.bodyLarge, color = Halo.colors.ink)
+        if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = Halo.colors.ink2)
     }
 }
 
 // ---- Shared building blocks ---------------------------------------------------------------------
 
+/** Overline heading, then a padded white card ([subtitle] first inside it) with [spacing] between its parts. */
 @Composable
-internal fun Section(title: String? = null, subtitle: String? = null, content: @Composable () -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-    ) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (title != null) {
-                Column {
-                    Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    if (subtitle != null) {
-                        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
+internal fun Section(
+    title: String? = null,
+    subtitle: String? = null,
+    spacing: Dp = 14.dp,
+    content: @Composable () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (title != null) Overline(title)
+        HaloCard(
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(spacing),
+        ) {
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = Halo.colors.ink2)
             content()
         }
     }
 }
 
+/** A label with its state in a chip after it ([toneOf] [ok]); a long value moves the chip to its own line. */
 @Composable
 internal fun StatusLine(label: String, value: String, ok: Boolean?) {
-    Row(verticalAlignment = Alignment.Top) {
-        Text("$label: ", style = MaterialTheme.typography.bodyMedium)
-        Text(value, style = MaterialTheme.typography.bodyMedium, color = statusColor(ok), fontWeight = FontWeight.Medium)
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = Halo.colors.ink)
+        StatusChip(value, toneOf(ok))
     }
 }
 
-/** A checklist row with a coloured ✓ / ✕ / ? badge. */
+/** A checklist row with a ✓ / ! / ✕ badge, and an optional action at the right. */
 @Composable
-internal fun CheckRow(title: String, detail: String?, ok: Boolean?) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(
-            Modifier.size(26.dp).background(statusColor(ok), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                when (ok) {
-                    true -> "✓"
-                    false -> "✕"
-                    null -> "?"
-                },
-                color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
-            )
-        }
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
+internal fun CheckRow(title: String, detail: String?, ok: Boolean?, action: (@Composable () -> Unit)? = null) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        val tone = toneOf(ok)
+        StatusBadge(tone)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontSize = MaterialTheme.typography.labelLarge.fontSize, color = Halo.colors.ink)
             if (detail != null) {
-                Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    detail,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (ok == true) Halo.colors.ink2 else toneTextColor(tone),
+                )
             }
         }
+        action?.invoke()
     }
 }
 
+/**
+ * Title, one line of supporting text and a switch; the whole row toggles. [padding] is [RowPadding]
+ * inside a group card, none inside a padded [Section]. [extra] goes under the text (e.g. a chip).
+ */
 @Composable
-internal fun SwitchRow(title: String, subtitle: String? = null, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            if (subtitle != null) {
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+internal fun SwitchRow(
+    title: String,
+    subtitle: String? = null,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+    padding: PaddingValues = PaddingValues(0.dp),
+    extra: (@Composable () -> Unit)? = null,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
+            .padding(padding),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            RowText(title, subtitle)
+            extra?.invoke()
         }
-        Switch(checked = checked, onCheckedChange = onChange)
+        HaloSwitch(checked, onCheckedChange = null)
     }
 }
 
+/**
+ * Label with its value at the right, then the slider. [fillFrom] makes a two-way slider (the fill
+ * runs from that value, which gets a mark); [scaleLabels] are spread under the track.
+ */
 @Composable
 internal fun SliderRow(
     label: String,
@@ -250,28 +300,32 @@ internal fun SliderRow(
     step: Float,
     onChange: (Float) -> Unit,
     onDone: () -> Unit = {},
+    fillFrom: Float? = null,
+    scaleLabels: List<String> = emptyList(),
 ) {
-    Column {
-        Row {
-            Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-            Text(valueText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = MaterialTheme.typography.bodyLarge, color = Halo.colors.ink, modifier = Modifier.weight(1f))
+            Text(valueText, style = MaterialTheme.typography.labelLarge, color = Halo.colors.accent)
         }
-        Slider(
+        val start = range.first.toFloat()
+        val end = range.last.toFloat()
+        HaloSlider(
             value = value,
-            onValueChange = { onChange(((it / step).roundToInt() * step).coerceIn(range.first.toFloat(), range.last.toFloat())) },
+            onValueChange = { onChange(((it / step).roundToInt() * step).coerceIn(start, end)) },
+            valueRange = start..end,
+            fillFrom = fillFrom ?: start,
             onValueChangeFinished = onDone,
-            valueRange = range.first.toFloat()..range.last.toFloat(),
         )
+        if (scaleLabels.isNotEmpty()) {
+            Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                scaleLabels.forEach { Text(it, style = MaterialTheme.typography.bodySmall, fontSize = MaterialTheme.typography.labelSmall.fontSize, color = Halo.colors.ink2) }
+            }
+        }
     }
 }
 
 @Composable
 internal fun Hint(text: String) {
-    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-}
-
-internal fun statusColor(ok: Boolean?): Color = when (ok) {
-    true -> OkColor
-    false -> BadColor
-    null -> UnknownColor
+    Text(text, style = MaterialTheme.typography.bodySmall, color = Halo.colors.ink2)
 }

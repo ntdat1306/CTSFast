@@ -9,6 +9,14 @@ import android.provider.Settings
 import android.util.Log
 import com.ctsfast.trigger.TAG
 import com.ctsfast.trigger.TriggerConfig
+import kotlin.random.Random
+
+/**
+ * One soft blob of colour in the orb's core, as a CSS `radial-gradient(circle at x y, color, transparent reach)`:
+ * centred at ([x], [y]) as shares of the core's box, fading out at [reach] of the distance from there
+ * to the box's farthest corner.
+ */
+class Blob(val x: Float, val y: Float, val color: Int, val reach: Float)
 
 /** Floating edge button settings. Stored in the same prefs file as [TriggerConfig]. */
 data class BubbleSettings(
@@ -38,8 +46,12 @@ data class BubbleSettings(
     val dragToDismiss: Boolean,
     /** Draw the colour as a gradient (see [gradientFor]) instead of a flat fill. */
     val gradient: Boolean,
-    /** Circle style only: "liquid glass" bubble; off, a plain filled circle. */
+    /** "Hiệu ứng kính", both styles: frosted glass (the orb, the frosted bar); off, plain with crisp colour. */
     val glass: Boolean,
+    /** Circle style only: the lavender halo round the bubble ("Quầng sáng"); off, only a light shadow. */
+    val halo: Boolean,
+    /** The four colours of [COLOR_RANDOM] ("Ngẫu nhiên"), rolled by [rollPalette] and kept until the next roll. */
+    val randomPalette: IntArray,
 ) {
     companion object {
         const val KEY_ENABLED = "bubble_enabled"
@@ -57,6 +69,8 @@ data class BubbleSettings(
         const val KEY_DRAG_DISMISS = "bubble_drag_dismiss"
         const val KEY_GRADIENT = "bubble_gradient"
         const val KEY_GLASS = "bubble_glass"
+        const val KEY_HALO = "bubble_halo"
+        const val KEY_RANDOM_PALETTE = "bubble_random_palette"
 
         const val STYLE_EDGE = 0
         const val STYLE_CIRCLE = 1
@@ -66,7 +80,23 @@ data class BubbleSettings(
         const val COLOR_SYSTEM = 0
         /** Sentinel (fully transparent, never a real choice) meaning "Google logo colours". */
         const val COLOR_GOOGLE = 1
-        const val DEFAULT_COLOR = 0xFF1A73E8.toInt()
+        /** Sentinel (fully transparent, never a real choice) meaning "Cực quang", the four-hue aurora. */
+        const val COLOR_AURORA = 2
+        /** Sentinel (fully transparent, never a real choice) meaning "Ngẫu nhiên", the rolled [randomPalette]. */
+        const val COLOR_RANDOM = 3
+        const val RANDOM_COLOR_LABEL = "Ngẫu nhiên"
+        const val DEFAULT_COLOR = COLOR_AURORA
+        /** "Theo hình nền" below Android 12, where there is no system accent to follow. */
+        private const val FALLBACK_ACCENT = 0xFF5B7CF0.toInt()
+
+        // Aurora: cyan, periwinkle, orchid and pink.
+        const val AURORA_CYAN = 0xFF7ED6E4.toInt()
+        const val AURORA_PERIWINKLE = 0xFF8C98F4.toInt()
+        const val AURORA_ORCHID = 0xFFEE7BE6.toInt()
+        const val AURORA_PINK = 0xFFF59AAE.toInt()
+        /** Edge style: the aurora top to bottom along the bar. */
+        val AURORA_LINEAR = intArrayOf(AURORA_CYAN, AURORA_PERIWINKLE, AURORA_ORCHID, AURORA_PINK)
+        val AURORA_LINEAR_STOPS = floatArrayOf(0f, 0.4f, 0.72f, 1f)
 
         // Official Google logo colours.
         const val GOOGLE_BLUE = 0xFF4285F4.toInt()
@@ -97,34 +127,43 @@ data class BubbleSettings(
         )
         val GOOGLE_BAND_STOPS = floatArrayOf(0f, 0.25f, 0.25f, 0.5f, 0.5f, 0.75f, 0.75f, 1f)
 
-        /** Colours offered in Settings, in display order. [COLOR_SYSTEM] is offered separately. */
+        /** "Trắng sữa": the orb's own milky white. */
+        const val MILK = 0xFFF3F3FA.toInt()
+
+        /**
+         * Colours offered in Settings, in display order, after [COLOR_SYSTEM] ("Theo hình nền"), which
+         * goes first where available. Colours saved by older versions that are not listed still draw as saved.
+         */
         val PALETTE: List<Pair<Int, String>> = listOf(
+            COLOR_AURORA to "Cực quang",
             COLOR_GOOGLE to "Google",
-            DEFAULT_COLOR to "Xanh Google",
-            0xFF202124.toInt() to "Đen",
-            0xFFFFFFFF.toInt() to "Trắng",
-            0xFFEA4335.toInt() to "Đỏ",
-            0xFFF5A00F.toInt() to "Cam",
-            0xFF34A853.toInt() to "Xanh lá",
-            0xFF14A3B8.toInt() to "Xanh ngọc",
-            0xFF8E59D9.toInt() to "Tím",
-            0xFFE91E63.toInt() to "Hồng",
+            0xFF5B7CF0.toInt() to "Xanh dương",
+            0xFF9A7BF2.toInt() to "Tím",
+            0xFFEE7BB8.toInt() to "Hồng",
+            0xFFF5A25C.toInt() to "Cam",
+            0xFF4FBF8A.toInt() to "Xanh lá",
+            0xFF3FB8C8.toInt() to "Xanh ngọc",
+            0xFF4A4F62.toInt() to "Than chì",
+            MILK to "Trắng sữa",
         )
+        const val SYSTEM_COLOR_LABEL = "Theo hình nền"
 
         val systemColorAvailable: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
         /**
          * The fill colour to draw. [COLOR_SYSTEM] reads the current Material You accent each time, so
          * a wallpaper/theme change is picked up on the next layout (the service re-lays out on
-         * configuration changes). Falls back to [DEFAULT_COLOR] below Android 12. [COLOR_GOOGLE] is always
-         * drawn in the four logo colours ([gradientFor]); this returns its blue, which sets the
-         * glyph/outline contrast.
+         * configuration changes). Falls back to [FALLBACK_ACCENT] below Android 12. [COLOR_GOOGLE] and
+         * [COLOR_AURORA] are always drawn in their four colours ([gradientFor], [orbCore]); this
+         * returns one of them, which sets the glyph/outline contrast.
          */
-        fun resolveColor(context: Context, choice: Int): Int = when {
+        fun resolveColor(context: Context, choice: Int, random: IntArray = AURORA_LINEAR): Int = when {
             choice == COLOR_GOOGLE -> GOOGLE_BLUE
+            choice == COLOR_AURORA -> AURORA_PERIWINKLE
+            choice == COLOR_RANDOM -> darkestOf(random)
             choice != COLOR_SYSTEM -> choice
             systemColorAvailable -> context.getColor(android.R.color.system_accent1_500)
-            else -> DEFAULT_COLOR
+            else -> FALLBACK_ACCENT
         }
 
         const val GRADIENT_NONE = 0
@@ -134,9 +173,17 @@ data class BubbleSettings(
         const val GRADIENT_GOOGLE = 2
         /** Google's four logo colours as solid blocks, for the Google colour with the gradient off. */
         const val GRADIENT_GOOGLE_BLOCKS = 3
+        /** The aurora's four hues ([AURORA_LINEAR]), whatever the gradient switch says. */
+        const val GRADIENT_AURORA = 4
+        /** The four colours of a palette (the rolled [randomPalette]) blending into each other... */
+        const val GRADIENT_QUAD = 5
+        /** ...or as four solid bands, with the gradient off (like [GRADIENT_GOOGLE_BLOCKS]). */
+        const val GRADIENT_QUAD_BLOCKS = 6
 
         /** How to fill a button of colour [choice] with the gradient switch [enabled]. */
         fun gradientFor(choice: Int, enabled: Boolean): Int = when {
+            choice == COLOR_AURORA -> GRADIENT_AURORA
+            choice == COLOR_RANDOM -> if (enabled) GRADIENT_QUAD else GRADIENT_QUAD_BLOCKS
             choice == COLOR_GOOGLE -> if (enabled) GRADIENT_GOOGLE else GRADIENT_GOOGLE_BLOCKS
             !enabled -> GRADIENT_NONE
             else -> GRADIENT_SHADE
@@ -146,26 +193,93 @@ data class BubbleSettings(
         fun shadeColors(fill: Int): IntArray = intArrayOf(mix(fill, Color.WHITE, 0.3f), mix(fill, Color.BLACK, 0.22f))
 
         /**
-         * The four colours of the fluid bubble's glow ([BubblePainter.drawBubble]), in order around the
-         * centre: right, bottom, left, top.
-         * - Google: the logo colours where the "G" icon has them (blue, green, yellow, red);
-         * - gradient on: the colour and three neighbouring hues, e.g. blue gives pink, cyan, blue and
-         *   violet like the reference design;
-         * - gradient off: light and deep shades of the one colour.
+         * Four colours placed in the orb's core like the design's aurora: the first low left, the
+         * second in the middle, the third and fourth to the right (bottom blob first).
          */
-        fun fluidPalette(choice: Int, fill: Int, gradientOn: Boolean): IntArray = when {
-            choice == COLOR_GOOGLE -> intArrayOf(GOOGLE_BLUE, GOOGLE_GREEN, GOOGLE_YELLOW, GOOGLE_RED)
-            gradientOn -> intArrayOf(shiftHue(fill, 90f), shiftHue(fill, -45f), fill, shiftHue(fill, 45f))
-            else -> intArrayOf(
-                mix(fill, Color.WHITE, 0.4f), mix(fill, Color.BLACK, 0.2f), fill, mix(fill, Color.WHITE, 0.2f),
-            )
+        private fun auroraLayout(colors: IntArray): Array<Blob> = arrayOf(
+            Blob(0.78f, 0.60f, colors[3], 0.42f),
+            Blob(0.70f, 0.42f, colors[2], 0.40f),
+            Blob(0.44f, 0.46f, colors[1], 0.52f),
+            Blob(0.26f, 0.66f, colors[0], 0.42f),
+        )
+
+        /**
+         * A new "Ngẫu nhiên" palette: four bright, soft colours that go together, like the aurora. A
+         * random base hue, then three neighbours at growing steps round the colour wheel (in either
+         * direction), all in the aurora's pastel range of saturation and brightness. Yellow and green
+         * pastels are very light: the darkest colour is deepened until it is as dark as the aurora's
+         * periwinkle, so the white sparkle and the outline always show.
+         */
+        fun rollPalette(random: Random = Random.Default): IntArray {
+            val base = random.nextFloat() * 360f
+            val direction = if (random.nextBoolean()) 1f else -1f
+            val steps = floatArrayOf(0f, 35f + random.nextFloat() * 15f, 75f + random.nextFloat() * 25f, 120f + random.nextFloat() * 40f)
+            val hsv = Array(4) {
+                floatArrayOf(
+                    ((base + direction * steps[it]) % 360f + 360f) % 360f,
+                    0.38f + random.nextFloat() * 0.2f,
+                    0.92f + random.nextFloat() * 0.06f,
+                )
+            }
+            val colors = IntArray(4) { Color.HSVToColor(hsv[it]) }
+            val darkest = colors.indices.minBy { Color.luminance(colors[it]) }
+            while (Color.luminance(colors[darkest]) > RANDOM_MAX_LUMINANCE && hsv[darkest][1] < 0.9f) {
+                hsv[darkest][1] += 0.05f
+                hsv[darkest][2] = (hsv[darkest][2] - 0.02f).coerceAtLeast(0.7f)
+                colors[darkest] = Color.HSVToColor(hsv[darkest])
+            }
+            return colors
         }
 
-        private fun shiftHue(color: Int, degrees: Float): Int {
-            val hsv = FloatArray(3)
-            Color.colorToHSV(color, hsv)
-            hsv[0] = (hsv[0] + degrees + 360f) % 360f
-            return Color.HSVToColor(Color.alpha(color), hsv)
+        /** The darkest of a palette's colours: the one its sparkle and outline contrast is set from. */
+        fun darkestOf(colors: IntArray): Int = colors.minBy { Color.luminance(it) }
+
+        /** A "Ngẫu nhiên" palette's darkest colour is made no lighter than this (the aurora's periwinkle is 0.33). */
+        private const val RANDOM_MAX_LUMINANCE = 0.4f
+
+        /** [GRADIENT_QUAD_BLOCKS] along a bar: four equal bands of [colors], hard-edged. */
+        fun quadBands(colors: IntArray): IntArray = IntArray(8) { colors[it / 2] }
+
+        private fun encodePalette(colors: IntArray): String = colors.joinToString(",") { Integer.toHexString(it) }
+
+        private fun decodePalette(text: String?): IntArray? = text?.split(",")
+            ?.mapNotNull { it.toLongOrNull(16)?.toInt() }
+            ?.takeIf { it.size == 4 }
+            ?.toIntArray()
+
+        /** Saves [colors] as the "Ngẫu nhiên" palette and picks it as the button's colour. */
+        fun saveRandomPalette(context: Context, colors: IntArray) {
+            TriggerConfig.prefs(context).edit()
+                .putString(KEY_RANDOM_PALETTE, encodePalette(colors))
+                .putInt(KEY_COLOR, COLOR_RANDOM)
+                .apply()
+        }
+
+        /**
+         * The soft blobs of colour in the orb's core ([BubblePainter.drawBubble]), bottom one first,
+         * placed like the design's CSS radial gradients (see [Blob]):
+         * - Aurora: cyan low left, periwinkle in the middle, orchid and pink to the right;
+         * - Google: blue top left, red top right, yellow bottom right, green bottom left;
+         * - Ngẫu nhiên: the four [random] colours where the aurora has its four;
+         * - a light colour (Trắng sữa): none, the orb is all milk;
+         * - any other colour, gradient on: a lighter blob left of centre melting into a deeper one
+         *   lower right; gradient off: one even blob in the middle.
+         */
+        fun orbCore(choice: Int, fill: Int, gradientOn: Boolean, random: IntArray = AURORA_LINEAR): Array<Blob> = when {
+            choice == COLOR_AURORA -> auroraLayout(AURORA_LINEAR)
+            choice == COLOR_RANDOM -> auroraLayout(random)
+            choice == COLOR_GOOGLE -> arrayOf(
+                Blob(0.30f, 0.70f, GOOGLE_GREEN, 0.44f),
+                Blob(0.70f, 0.70f, GOOGLE_YELLOW, 0.42f),
+                Blob(0.70f, 0.32f, GOOGLE_RED, 0.42f),
+                Blob(0.30f, 0.34f, GOOGLE_BLUE, 0.46f),
+            )
+            glyphColorFor(fill) != Color.WHITE -> emptyArray()
+            gradientOn -> arrayOf(
+                Blob(0.66f, 0.58f, mix(fill, Color.BLACK, 0.15f), 0.44f),
+                Blob(0.42f, 0.46f, mix(fill, Color.WHITE, 0.2f), 0.58f),
+            )
+            else -> arrayOf(Blob(0.45f, 0.50f, fill, 0.58f))
         }
 
         private fun mix(a: Int, b: Int, t: Float): Int {
@@ -178,15 +292,18 @@ data class BubbleSettings(
             if (Color.luminance(fill) > 0.6f) 0xFF202124.toInt() else 0xFFFFFFFF.toInt()
 
         // Geometry at 100% size, shared by the overlay and the Settings preview.
-        /** Edge style ("edge lighting"): a thin glowing line along the screen edge. */
-        const val PILL_WIDTH_DP = 3
-        const val PILL_HEIGHT_DP = 48
-        /** Touch window around the line: much wider than it so it is easy to hit, room for its glow. */
-        const val EDGE_WINDOW_WIDTH_DP = 28
-        const val EDGE_WINDOW_HEIGHT_DP = 68
-        const val CIRCLE_DIAMETER_DP = 44
-        /** Room around the circle for its shadow (pushed past the screen edge when docked). */
-        const val CIRCLE_PADDING_DP = 6
+        /** Edge style: a frosted bar against the screen edge, rounded on the inside. */
+        const val PILL_WIDTH_DP = 12
+        const val PILL_HEIGHT_DP = 80
+        /** Touch window around the bar: wider than it so it is easy to hit, room for its shadow. */
+        const val EDGE_WINDOW_WIDTH_DP = 32
+        const val EDGE_WINDOW_HEIGHT_DP = 96
+        const val CIRCLE_DIAMETER_DP = 56
+        /**
+         * Room around the orb for its halo and shadow (pushed past the screen edge when docked). The
+         * whole window takes touches, so it is kept small and the halo is fitted inside it.
+         */
+        const val CIRCLE_PADDING_DP = 10
 
         const val SIDE_LEFT = 0
         const val SIDE_RIGHT = 1
@@ -203,8 +320,10 @@ data class BubbleSettings(
         const val DEFAULT_DRAG_DISMISS = true
         const val DEFAULT_GRADIENT = false
         const val DEFAULT_GLASS = true
+        const val DEFAULT_HALO = true
 
-        val SIZE_RANGE = 60..180
+        /** 140% of the 56 dp orb is about the old 180% of 44 dp; larger saved values load clamped. */
+        val SIZE_RANGE = 60..140
         val OPACITY_RANGE = 15..100
         val RESTORE_RANGE = 300..15000
         /**
@@ -230,7 +349,7 @@ data class BubbleSettings(
         val LIVE_KEYS = setOf(
             KEY_STYLE, KEY_COLOR, KEY_SIDE, KEY_Y, KEY_SIZE, KEY_OPACITY, KEY_HIDE_CAPTURE, KEY_RESTORE_MS,
             KEY_RESTORE_ON_CTS_CLOSE, KEY_EDGE_HIDE, KEY_DRAG_DISMISS,
-            KEY_GRADIENT, KEY_GLASS,
+            KEY_GRADIENT, KEY_GLASS, KEY_HALO, KEY_RANDOM_PALETTE,
         )
 
         fun load(context: Context): BubbleSettings {
@@ -250,6 +369,8 @@ data class BubbleSettings(
                 dragToDismiss = p.getBoolean(KEY_DRAG_DISMISS, DEFAULT_DRAG_DISMISS),
                 gradient = p.getBoolean(KEY_GRADIENT, DEFAULT_GRADIENT),
                 glass = p.getBoolean(KEY_GLASS, DEFAULT_GLASS),
+                halo = p.getBoolean(KEY_HALO, DEFAULT_HALO),
+                randomPalette = decodePalette(p.getString(KEY_RANDOM_PALETTE, null)) ?: AURORA_LINEAR,
             )
         }
     }

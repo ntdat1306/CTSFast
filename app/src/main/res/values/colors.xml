@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#FFFFFF</color>
+    <!-- Settings screen background (Halo "bg"); the dark value is in values-night. -->
+    <color name="halo_bg">#F3F4F7</color>
 </resources>

@@ -8,9 +8,9 @@ import android.view.View
 
 /**
  * The floating button's view, in one of two styles (drawn by [BubblePainter]):
- * - [BubbleSettings.STYLE_EDGE]: a thin glowing line along the screen edge, "edge lighting" (the
- *   window around it is wider than the line so it is easy to hit without covering much of the screen);
- * - [BubbleSettings.STYLE_CIRCLE]: a frosted "gradient fluid" bubble with a four-point sparkle star.
+ * - [BubbleSettings.STYLE_EDGE]: a frosted bar against the screen edge (the window around it is
+ *   wider than the bar so it is easy to hit without covering much of the screen);
+ * - [BubbleSettings.STYLE_CIRCLE]: the orb, a milky bubble with colour in its core and a sparkle.
  */
 @SuppressLint("ViewConstructor")
 class BubbleView(context: Context) : View(context) {
@@ -44,13 +44,32 @@ class BubbleView(context: Context) : View(context) {
     private val painter = BubblePainter(context)
 
     /**
-     * [fillColor] is the tab fill and the glyph/grip contrast; [gradient] (a GRADIENT_* kind) the
-     * tab's gradient; [palette] the bubble's colour blobs ([BubbleSettings.fluidPalette]).
+     * [fillColor] is the bar's colour and the glyph contrast; [gradient] (a GRADIENT_* kind) the
+     * bar's gradient; [core] the orb's colour blobs ([BubbleSettings.orbCore]); [quad] the "Ngẫu nhiên" palette.
      */
-    fun setColor(fillColor: Int, gradient: Int, palette: IntArray, glass: Boolean) {
-        painter.setColors(fillColor, gradient, palette, glass)
+    fun setColor(fillColor: Int, gradient: Int, core: Array<Blob>, glass: Boolean, quad: IntArray) {
+        painter.setColors(fillColor, gradient, core, glass, quad)
         invalidate()
     }
+
+    /**
+     * Round style: draw the small halo that fits in this window. Off while a [HaloWindow] draws the
+     * design's full one underneath.
+     */
+    var fittedHalo = true
+        set(value) {
+            if (field == value) return
+            field = value
+            invalidate()
+        }
+
+    /** Round style: the halo's lavender glow ("Quầng sáng"); off, only a light shadow. */
+    var glow = true
+        set(value) {
+            if (field == value) return
+            field = value
+            invalidate()
+        }
 
     /** When true the view draws nothing, producing a fully transparent frame (used to hide from CTS capture). */
     var contentHidden = false
@@ -62,7 +81,7 @@ class BubbleView(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         if (contentHidden) return
         if (style == BubbleSettings.STYLE_CIRCLE) {
-            painter.drawBubble(canvas, width / 2f, height / 2f, diameter)
+            painter.drawBubble(canvas, width / 2f, height / 2f, diameter, fittedHalo, glow)
             return
         }
         val cy = height / 2f

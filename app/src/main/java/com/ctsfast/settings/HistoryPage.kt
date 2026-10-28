@@ -3,11 +3,9 @@ package com.ctsfast.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -36,7 +34,7 @@ private fun HistoryList(refreshTick: Int) {
     val history = remember(refreshTick) { mutableStateListOf<TriggerRecord>().apply { addAll(TriggerHistory.load(context)) } }
 
     // At most TriggerHistory.MAX (20) rows, so a plain Column is fine inside the tab's LazyColumn.
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Section("Lịch sử trigger", "${history.size}/${TriggerHistory.MAX} lần gần nhất") {
             Hint(
                 "t1−t0: từ lúc bấm đến trước khi gọi hệ thống (gồm delay, ẩn nút, resolve lần đầu). " +
@@ -58,19 +56,15 @@ private fun HistoryList(refreshTick: Int) {
 @Composable
 private fun HistoryRow(r: TriggerRecord) {
     val df = remember { SimpleDateFormat("HH:mm:ss dd/MM", Locale.getDefault()) }
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+    HaloCard(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     "${df.format(Date(r.wallTimeMs))} · ${r.source.label} · ${if (r.cold) "cold" else "warm"}",
                     style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
                     modifier = Modifier.weight(1f),
                 )
-                Text(
-                    if (r.success) "OK" else "LỖI",
-                    color = if (r.success) OkColor else BadColor,
-                    fontWeight = FontWeight.Bold,
-                )
+                if (r.success) StatusChip("OK", Tone.SUCCESS) else StatusChip("Lỗi", Tone.DANGER)
             }
             val details = buildString {
                 append("t1−t0 ").append(r.entryToCallMs).append(" ms")
@@ -80,8 +74,7 @@ private fun HistoryRow(r: TriggerRecord) {
                 append(" · t2−t1 ").append(r.callMs).append(" ms")
                 if (r.cold && r.procToEntryMs >= 0) append(" · khởi động ").append(r.procToEntryMs).append(" ms")
             }
-            Text(details, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
-            r.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = BadColor) }
-        }
+            Text(details, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = Halo.colors.ink2)
+            r.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Halo.colors.danger) }
     }
 }
