@@ -298,10 +298,10 @@ data class BubbleSettings(
         // Geometry at 100% size, shared by the overlay and the Settings preview.
         /** Edge style: a frosted bar against the screen edge, rounded on the inside. */
         const val PILL_WIDTH_DP = 12
-        const val PILL_HEIGHT_DP = 80
+        const val PILL_HEIGHT_DP = 56
         /** Touch window around the bar: wider than it so it is easy to hit, room for its shadow. */
         const val EDGE_WINDOW_WIDTH_DP = 32
-        const val EDGE_WINDOW_HEIGHT_DP = 96
+        const val EDGE_WINDOW_HEIGHT_DP = 72
         const val CIRCLE_DIAMETER_DP = 56
         /**
          * Room around the orb for its halo and shadow (pushed past the screen edge when docked). The

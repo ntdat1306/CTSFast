@@ -128,9 +128,9 @@ class BubblePainter(context: Context) {
     fun drawTab(canvas: Canvas, cx: Float, cy: Float, width: Float, height: Float, attachedSide: Int?) {
         val top = cy - height / 2f
         val w = width
-        // The design's bar is 12 x 80: its px measures scale with the bar.
+        // The bar is PILL_WIDTH_DP x PILL_HEIGHT_DP at 100%: its px measures scale with the bar.
         val u = width / 12f
-        val v = height / 80f
+        val v = height / BubbleSettings.PILL_HEIGHT_DP
         radii.fill(0f)
         when (attachedSide) {
             BubbleSettings.SIDE_RIGHT -> {
@@ -627,9 +627,9 @@ class BubblePainter(context: Context) {
     companion object {
         /** [drawDesignHalo] reaches this many diameters from the orb's centre (the shadow, below). */
         const val DESIGN_HALO_EXTENT = 1.2f
-        /** Edge bar (12 x 80 at this scale): the colour line's width, its gap to each end, and its blur when glass. */
+        /** Edge bar (PILL_WIDTH_DP x PILL_HEIGHT_DP at this scale): the colour line's width, its gap to each end, and its blur when glass. */
         private const val STRIP_WIDTH = 4f
-        private const val STRIP_INSET = 24f
+        private const val STRIP_INSET = 14f
         private const val STRIP_GLASS_BLUR = 2.2f
         private const val HALO_RGB = 0x8092E8
         private const val SHADOW_RGB = 0x6070C8
