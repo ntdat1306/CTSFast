@@ -77,23 +77,31 @@ class BubblePainter(context: Context) {
 
     /**
      * [gradient] (a GRADIENT_* kind) fills the bar, and the bubble's sparkle when [glass] is off;
-     * [core] is the orb's colour. [glass] ("Hiệu ứng kính") applies to both styles alike.
+     * [core] is the orb's colour. [glass] ("Hiệu ứng kính") applies to both styles alike. Returns
+     * whether anything the drawing depends on changed, so callers can skip a needless redraw.
      */
-    fun setColors(mainColor: Int, gradient: Int, core: Array<Blob>, glass: Boolean, quad: IntArray = BubbleSettings.AURORA_LINEAR) {
+    fun setColors(mainColor: Int, gradient: Int, core: Array<Blob>, glass: Boolean, quad: IntArray = BubbleSettings.AURORA_LINEAR): Boolean {
         // The theme is read on every colour change: the overlay re-lays out (and so calls this) when
         // the system theme changes, so the button follows it with one redraw and nothing running meanwhile.
         val dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-        material = when {
+        val material = when {
             glass && dark -> GLASS_DARK
             glass -> GLASS_LIGHT
             dark -> PLAIN_DARK
             else -> PLAIN_LIGHT
         }
+        if (material === this.material && mainColor == main && gradient == this.gradient &&
+            core.contentEquals(this.core) && quad.contentEquals(this.quad)
+        ) {
+            return false
+        }
+        this.material = material
         main = mainColor
         this.gradient = gradient
         this.core = core
         this.quad = quad
         lightFill = BubbleSettings.glyphColorFor(mainColor) != Color.WHITE
+        return true
     }
 
     /** One of the four materials (glass or plain, light or dark theme); see [material]. */
@@ -160,12 +168,18 @@ class BubblePainter(context: Context) {
 
         val save = canvas.save()
         canvas.clipPath(path)
-        // A light colour shows as a pale grey on the milk and as true milk on the dark shell; a very
-        // dark one is lifted on the dark shell.
-        fill.shader = when {
-            lightFill -> solid(if (dark) BubbleSettings.MILK else LIGHT_STRIP, strip)
-            dark && Color.luminance(main) < DARK_STAR_LUMINANCE -> lineColors(strip, lift(main))
-            else -> lineColors(strip)
+        // A light colour shows as a pale grey on the milk and as true milk on the dark shell (flat,
+        // whatever the gradient); a very dark one is lifted on the dark shell.
+        val base = when {
+            lightFill -> if (dark) BubbleSettings.MILK else LIGHT_STRIP
+            dark && Color.luminance(main) < DARK_STAR_LUMINANCE -> lift(main)
+            else -> main
+        }
+        fill.color = base
+        fill.shader = if (lightFill) {
+            null
+        } else {
+            colourShader(0f, strip.top, 0f, strip.bottom, strip.centerX(), strip.centerY(), sweep = false, base)
         }
         if (glass) {
             // Glass: the line softly blurred into the frost, a glowing thread, and a 1 px highlight
@@ -202,30 +216,39 @@ class BubblePainter(context: Context) {
     }
 
     /**
-     * The bar's colours along its length: flat, a light-to-dark shade, Google's or the aurora's.
-     * [base] stands in for the main colour in the flat and shaded cases.
+     * The colour's gradient as a shader for a paint whose colour is [base], or null for the flat
+     * colour itself. Gradients run from ([x0], [y0]) to ([x1], [y1]); Google's four colours go round
+     * ([cx], [cy]) with [sweep] (the sparkle), else along that same line (the bar). [base] stands in
+     * for the main colour in the light-to-dark shade.
      */
-    private fun lineColors(r: RectF, base: Int = main): Shader {
+    private fun colourShader(
+        x0: Float, y0: Float, x1: Float, y1: Float, cx: Float, cy: Float, sweep: Boolean, base: Int = main,
+    ): Shader? {
         val clamp = Shader.TileMode.CLAMP
+        // Centre nudged off the pixel grid: with it exactly on a row of pixel centres, that row gets
+        // a bad angle and shows a 1 px line from the centre to the right.
+        val sx = cx + SWEEP_NUDGE
+        val sy = cy + SWEEP_NUDGE
         return when (gradient) {
-            BubbleSettings.GRADIENT_AURORA -> LinearGradient(
-                0f, r.top, 0f, r.bottom, BubbleSettings.AURORA_LINEAR, BubbleSettings.AURORA_LINEAR_STOPS, clamp,
-            )
-            BubbleSettings.GRADIENT_GOOGLE -> LinearGradient(0f, r.top, 0f, r.bottom, BubbleSettings.GOOGLE_LINEAR, null, clamp)
-            BubbleSettings.GRADIENT_GOOGLE_BLOCKS -> LinearGradient(
-                0f, r.top, 0f, r.bottom, BubbleSettings.GOOGLE_BAND_COLORS, BubbleSettings.GOOGLE_BAND_STOPS, clamp,
-            )
-            BubbleSettings.GRADIENT_QUAD -> LinearGradient(0f, r.top, 0f, r.bottom, quad, null, clamp)
-            BubbleSettings.GRADIENT_QUAD_BLOCKS -> LinearGradient(
-                0f, r.top, 0f, r.bottom, BubbleSettings.quadBands(quad), BubbleSettings.GOOGLE_BAND_STOPS, clamp,
-            )
-            BubbleSettings.GRADIENT_SHADE -> LinearGradient(0f, r.top, 0f, r.bottom, BubbleSettings.shadeColors(base), null, clamp)
-            else -> solid(base, r)
+            BubbleSettings.GRADIENT_AURORA ->
+                LinearGradient(x0, y0, x1, y1, BubbleSettings.AURORA_LINEAR, BubbleSettings.AURORA_LINEAR_STOPS, clamp)
+            BubbleSettings.GRADIENT_GOOGLE -> if (sweep) {
+                SweepGradient(sx, sy, BubbleSettings.GOOGLE_SWEEP, null)
+            } else {
+                LinearGradient(x0, y0, x1, y1, BubbleSettings.GOOGLE_LINEAR, null, clamp)
+            }
+            BubbleSettings.GRADIENT_GOOGLE_BLOCKS -> if (sweep) {
+                SweepGradient(sx, sy, BubbleSettings.GOOGLE_SEGMENT_COLORS, BubbleSettings.GOOGLE_SEGMENT_STOPS)
+            } else {
+                LinearGradient(x0, y0, x1, y1, BubbleSettings.GOOGLE_BAND_COLORS, BubbleSettings.GOOGLE_BAND_STOPS, clamp)
+            }
+            BubbleSettings.GRADIENT_QUAD -> LinearGradient(x0, y0, x1, y1, quad, null, clamp)
+            BubbleSettings.GRADIENT_QUAD_BLOCKS ->
+                LinearGradient(x0, y0, x1, y1, BubbleSettings.quadBands(quad), BubbleSettings.GOOGLE_BAND_STOPS, clamp)
+            BubbleSettings.GRADIENT_SHADE -> LinearGradient(x0, y0, x1, y1, BubbleSettings.shadeColors(base), null, clamp)
+            else -> null
         }
     }
-
-    private fun solid(color: Int, r: RectF): Shader =
-        LinearGradient(0f, r.top, 0f, r.bottom, color, color, Shader.TileMode.CLAMP)
 
     // ---- Round style -----------------------------------------------------------------------------
 
@@ -523,35 +546,6 @@ class BubblePainter(context: Context) {
         canvas.drawCircle(cx, cy, r, line)
     }
 
-    /**
-     * The colour (or its gradient: a light-to-dark shade, Google's sweep or four segments, the
-     * aurora) over the square [left]..[left] + [size], [top].. centred on ([cx], [cy]). [base] is
-     * the colour the light-to-dark shade is made from.
-     */
-    private fun colourShader(cx: Float, cy: Float, left: Float, top: Float, size: Float, base: Int = main): Shader? {
-        val clamp = Shader.TileMode.CLAMP
-        // Centre nudged off the pixel grid: with it exactly on a row of pixel centres, that row gets
-        // a bad angle and shows a 1 px line from the centre to the right.
-        val sx = cx + SWEEP_NUDGE
-        val sy = cy + SWEEP_NUDGE
-        return when (gradient) {
-            BubbleSettings.GRADIENT_AURORA -> LinearGradient(
-                left, top, left + size, top + size,
-                BubbleSettings.AURORA_LINEAR, BubbleSettings.AURORA_LINEAR_STOPS, clamp,
-            )
-            BubbleSettings.GRADIENT_GOOGLE -> SweepGradient(sx, sy, BubbleSettings.GOOGLE_SWEEP, null)
-            BubbleSettings.GRADIENT_GOOGLE_BLOCKS ->
-                SweepGradient(sx, sy, BubbleSettings.GOOGLE_SEGMENT_COLORS, BubbleSettings.GOOGLE_SEGMENT_STOPS)
-            BubbleSettings.GRADIENT_QUAD -> LinearGradient(left, top, left + size, top + size, quad, null, clamp)
-            BubbleSettings.GRADIENT_QUAD_BLOCKS -> LinearGradient(
-                left, top, left + size, top + size, BubbleSettings.quadBands(quad), BubbleSettings.GOOGLE_BAND_STOPS, clamp,
-            )
-            BubbleSettings.GRADIENT_SHADE ->
-                LinearGradient(left, top, left + size, top + size, BubbleSettings.shadeColors(base), null, clamp)
-            else -> null
-        }
-    }
-
     /** [color] mixed 45% towards white, opaque: a dark colour made readable on the dark plain bubble. */
     private fun lift(color: Int): Int {
         fun ch(shift: Int) = ((color shr shift and 0xFF) * 0.55f + 255 * 0.45f).roundToInt()
@@ -584,7 +578,7 @@ class BubblePainter(context: Context) {
         if (colored && (dark || !lightFill)) {
             val base = if (dark && Color.luminance(main) < DARK_STAR_LUMINANCE) lift(main) else main or OPAQUE
             sparkle.color = base
-            sparkle.shader = colourShader(cx, cy, ox, oy, 24f * u, base)
+            sparkle.shader = colourShader(ox, oy, ox + 24f * u, oy + 24f * u, cx, cy, sweep = true, base)
             sparkle.clearShadowLayer()
         } else if (lightFill && !dark) {
             sparkle.color = (BubbleSettings.glyphColorFor(main) and 0x00FFFFFF) or (0xE6 shl 24)

@@ -21,8 +21,8 @@ android {
         applicationId = "com.ctsfast"
         minSdk = 28
         targetSdk = 35
-        versionCode = 22
-        versionName = "1.21"
+        versionCode = 23
+        versionName = "1.22"
     }
 
     signingConfigs {
@@ -69,6 +69,5 @@ dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)
-    implementation(libs.compose.material.icons.core)
     implementation(libs.profileinstaller)
 }

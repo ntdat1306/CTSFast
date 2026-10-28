@@ -16,7 +16,7 @@ import kotlin.random.Random
  * centred at ([x], [y]) as shares of the core's box, fading out at [reach] of the distance from there
  * to the box's farthest corner.
  */
-class Blob(val x: Float, val y: Float, val color: Int, val reach: Float)
+data class Blob(val x: Float, val y: Float, val color: Int, val reach: Float)
 
 /** Floating edge button settings. Stored in the same prefs file as [TriggerConfig]. */
 data class BubbleSettings(
@@ -53,6 +53,10 @@ data class BubbleSettings(
     /** The four colours of [COLOR_RANDOM] ("Ngẫu nhiên"), rolled by [rollPalette] and kept until the next roll. */
     val randomPalette: IntArray,
 ) {
+    /** Field-by-field equality (the data class compares [randomPalette] by reference). */
+    fun sameAs(other: BubbleSettings): Boolean =
+        copy(randomPalette = other.randomPalette) == other && randomPalette.contentEquals(other.randomPalette)
+
     companion object {
         const val KEY_ENABLED = "bubble_enabled"
         const val KEY_STYLE = "bubble_style"

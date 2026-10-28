@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.ctsfast.settings
 
+import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -44,15 +45,32 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/** What the home page shows about the system and the settings, read once per refresh (see [rememberHomeStatus]). */
+internal class HomeStatus(context: Context) {
+    val assistant = SystemChecks.assistant(context)
+    val google = SystemChecks.googleApp(context)
+    val bubble = BubbleSettings.load(context)
+    val config = TriggerConfig.load(context)
+    val a11y = SystemChecks.accessibilityServiceEnabled(context)
+    val historyCount = TriggerHistory.load(context).size
+}
+
+/** Read again on every [refreshTick] (resume, test trigger), and shared by every card of the home page. */
+@Composable
+internal fun rememberHomeStatus(refreshTick: Int): HomeStatus {
+    val context = LocalContext.current
+    return remember(refreshTick) { HomeStatus(context) }
+}
+
 internal fun LazyListScope.homePage(
-    refreshTick: Int,
+    status: HomeStatus,
     power: BubblePower,
     onTestTrigger: () -> Unit,
     onNavigate: (SettingsPage?) -> Unit,
 ) {
-    item { BubbleCard(refreshTick, power, onTestTrigger, onNavigate) }
-    item { ReadinessCard(refreshTick, power) }
-    item { HomeMenu(refreshTick, onNavigate) }
+    item { BubbleCard(status.bubble, power, onTestTrigger, onNavigate) }
+    item { ReadinessCard(status, power) }
+    item { HomeMenu(status, onNavigate) }
     item {
         Text(
             "CTS Fast · phiên bản ${BuildConfig.VERSION_NAME}",
@@ -75,9 +93,7 @@ internal fun LazyListScope.guidePage() {
 
 /** The floating button at a glance: its orb, state and switch, a test call and the way to customise it. */
 @Composable
-private fun BubbleCard(refreshTick: Int, power: BubblePower, onTestTrigger: () -> Unit, onNavigate: (SettingsPage?) -> Unit) {
-    val context = LocalContext.current
-    val bubble = remember(refreshTick) { BubbleSettings.load(context) }
+private fun BubbleCard(bubble: BubbleSettings, power: BubblePower, onTestTrigger: () -> Unit, onNavigate: (SettingsPage?) -> Unit) {
     HaloCard(contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             // At rest the orb is dimmed, as the real button is when idle.
@@ -112,10 +128,9 @@ private fun BubbleCard(refreshTick: Int, power: BubblePower, onTestTrigger: () -
 
 /** At-a-glance checklist: is everything in place for a fast CTS? */
 @Composable
-private fun ReadinessCard(refreshTick: Int, power: BubblePower) {
-    val context = LocalContext.current
-    val assistant = remember(refreshTick) { SystemChecks.assistant(context) }
-    val google = remember(refreshTick) { SystemChecks.googleApp(context) }
+private fun ReadinessCard(status: HomeStatus, power: BubblePower) {
+    val assistant = status.assistant
+    val google = status.google
     val googleOk = google.installed && google.enabled
     val checks = listOf(assistant.isGoogle, googleOk, google.ignoringBatteryOptimizations, power.on)
 
@@ -162,13 +177,12 @@ private fun ReadinessCard(refreshTick: Int, power: BubblePower) {
 }
 
 @Composable
-private fun HomeMenu(refreshTick: Int, onNavigate: (SettingsPage?) -> Unit) {
-    val context = LocalContext.current
-    val bubble = remember(refreshTick) { BubbleSettings.load(context) }
-    val config = remember(refreshTick) { TriggerConfig.load(context) }
-    val assistant = remember(refreshTick) { SystemChecks.assistant(context) }
-    val a11y = remember(refreshTick) { SystemChecks.accessibilityServiceEnabled(context) }
-    val historyCount = remember(refreshTick) { TriggerHistory.load(context).size }
+private fun HomeMenu(status: HomeStatus, onNavigate: (SettingsPage?) -> Unit) {
+    val bubble = status.bubble
+    val config = status.config
+    val assistant = status.assistant
+    val a11y = status.a11y
+    val historyCount = status.historyCount
 
     val look = if (bubble.style == BubbleSettings.STYLE_CIRCLE) {
         when {

@@ -14,8 +14,7 @@ enum class TriggerSource(val entryPoint: Int, val label: String) {
     companion object {
         const val EXTRA = "com.ctsfast.extra.SOURCE"
 
-        fun fromIntent(intent: Intent?): TriggerSource =
-            intent?.getStringExtra(EXTRA)?.let { name -> entries.firstOrNull { it.name == name } } ?: APP
+        fun fromIntent(intent: Intent?): TriggerSource = intent?.getStringExtra(EXTRA)?.let(::fromName) ?: APP
 
         fun fromName(name: String): TriggerSource = entries.firstOrNull { it.name == name } ?: APP
     }

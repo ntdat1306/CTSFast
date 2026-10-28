@@ -36,6 +36,7 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
+import android.widget.FrameLayout
 import android.widget.Toast
 import com.ctsfast.R
 import com.ctsfast.diagnostics.ProcessClock
@@ -63,6 +64,8 @@ class FloatingButtonService : Service() {
 
     private lateinit var wm: WindowManager
     private val handler = Handler(Looper.getMainLooper())
+    /** The window's root, an empty frame round [view]; see [addButton] for why the button isn't the root. */
+    private var root: FrameLayout? = null
     private var view: BubbleView? = null
     /** The X at the bottom of the screen that turns the button off when it is dropped onto it. */
     private var target: DismissTarget? = null
@@ -75,11 +78,20 @@ class FloatingButtonService : Service() {
     private var hidden = false
 
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        // Coalesced: one apply() with several keys, or a slider's stream of writes, lays out once.
         if (key == null || key in BubbleSettings.LIVE_KEYS) {
-            settings = BubbleSettings.load(this)
-            cancelSettle()
-            applyLayout()
+            handler.removeCallbacks(reload)
+            handler.post(reload)
         }
+    }
+
+    private val reload = Runnable {
+        val fresh = BubbleSettings.load(this)
+        // The service's own saves after a drag come back here with nothing new.
+        if (fresh.sameAs(settings)) return@Runnable
+        settings = fresh
+        cancelSettle()
+        applyLayout()
     }
 
     private val restore = Runnable {
@@ -147,10 +159,9 @@ class FloatingButtonService : Service() {
         handler.removeCallbacksAndMessages(null)
         cancelSettle()
         TriggerConfig.prefs(this).unregisterOnSharedPreferenceChangeListener(prefsListener)
-        view?.let {
-            it.animate().cancel()
-            runCatching { wm.removeView(it) }
-        }
+        view?.animate()?.cancel()
+        root?.let { runCatching { wm.removeView(it) } }
+        root = null
         view = null
         halo?.detach()
         halo = null
@@ -225,18 +236,27 @@ class FloatingButtonService : Service() {
             title = "CTSFastButton"
         }
         val v = BubbleView(this)
-        v.setOnTouchListener(TouchHandler())
         // Press, fade and drag animations change the button's look: the halo follows every frame.
         v.animate().setUpdateListener { syncHalo() }
         view = v
+        // The button sits inside an empty frame that is the window's root. Moving a window
+        // (updateViewLayout) re-lays out its root, and View.requestLayout() marks the view invalidated,
+        // so a root button would be redrawn in full (every gradient layer, the core bitmap, the bar's
+        // blur filters) on every move of a drag or a glide. The frame re-records in a moment and
+        // the button keeps its drawing.
+        val r = FrameLayout(this)
+        r.addView(v, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        r.setOnTouchListener(TouchHandler())
+        root = r
         // Added first so the button's window stacks above them (the halo above the X).
         target = DismissTarget(this, wm).also { it.attach() }
         halo = HaloWindow(this, wm).also { it.attach() }
         updateGeometry()
         try {
-            wm.addView(v, params)
+            wm.addView(r, params)
         } catch (e: Exception) {
             Log.e(TAG, "addView failed", e)
+            root = null
             view = null
             stopSelf()
             return
@@ -245,48 +265,49 @@ class FloatingButtonService : Service() {
         Log.i(TAG, "floating button shown")
     }
 
-    private fun screenSize(): Point = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        wm.currentWindowMetrics.bounds.let { Point(it.width(), it.height()) }
-    } else {
-        resources.displayMetrics.let { Point(it.widthPixels, it.heightPixels) }
-    }
-
     /**
-     * Highest the button may go: just below the status bar (and any camera cutout up there), like
-     * Messenger chat heads, so it never sits on the status bar. Measured as if the bar were shown,
-     * even while a full-screen app hides it, so the button doesn't jump around.
+     * The screen and the band the button may move in, like Messenger chat heads: [top] is just below
+     * the status bar (and any camera cutout up there), [bottom] just above the navigation bar
+     * (3-button bar or gesture handle; 0 inset when the bar is on a side, in landscape). Both are
+     * measured as if the bars were shown, even while a full-screen app hides them, so the button
+     * doesn't jump around.
      */
-    private fun topLimit(): Int = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        wm.currentWindowMetrics.windowInsets
-            .getInsetsIgnoringVisibility(WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout()).top
-    } else {
-        @SuppressLint("InternalInsetResource", "DiscouragedApi")
-        val id = resources.getIdentifier("status_bar_height", "dimen", "android")
-        if (id > 0) resources.getDimensionPixelSize(id) else (24 * resources.displayMetrics.density).roundToInt()
-    }
+    private class Frame(val screen: Point, val top: Int, val bottom: Int)
 
-    /**
-     * Lowest the button's bottom may go: just above the navigation bar (3-button bar or gesture
-     * handle), measured as if shown, like [topLimit]. 0 inset when the bar is on a side (landscape).
-     */
-    private fun bottomLimit(screenHeight: Int): Int = screenHeight - if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        wm.currentWindowMetrics.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars()).bottom
-    } else {
+    /** Reads a [Frame]: one window-metrics query (a system call on Android 11-13), not one per field. */
+    private fun frame(): Frame {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val metrics = wm.currentWindowMetrics
+            val bounds = metrics.bounds
+            val insets = metrics.windowInsets
+            val top = insets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout()).top
+            val nav = insets.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars()).bottom
+            return Frame(Point(bounds.width(), bounds.height()), top, bounds.height() - nav)
+        }
+        val dm = resources.displayMetrics
         @SuppressLint("InternalInsetResource", "DiscouragedApi")
-        val id = resources.getIdentifier("navigation_bar_height", "dimen", "android")
-        if (id > 0) resources.getDimensionPixelSize(id) else 0
+        fun systemDimen(name: String, fallback: Int): Int {
+            val id = resources.getIdentifier(name, "dimen", "android")
+            return if (id > 0) resources.getDimensionPixelSize(id) else fallback
+        }
+        val top = systemDimen("status_bar_height", (24 * dm.density).roundToInt())
+        val nav = systemDimen("navigation_bar_height", 0)
+        return Frame(Point(dm.widthPixels, dm.heightPixels), top, dm.heightPixels - nav)
     }
 
     /** Window y for a [fraction] (0..1) of the room between [top] and [bottom] (the window's bottom edge). */
     private fun yFor(fraction: Float, top: Int, bottom: Int, windowHeight: Int): Int =
         (top + fraction * (bottom - windowHeight - top).coerceAtLeast(0)).roundToInt()
 
-    /** Recomputes size/position from [settings] into [params] and the view (does not touch WM). */
+    /**
+     * Recomputes size/position from [settings] into [params] and the view (does not touch WM). The
+     * view's setters only redraw on a real change, so re-applying unchanged settings costs nothing.
+     */
     private fun updateGeometry() {
         val v = view ?: return
         val d = resources.displayMetrics.density
         val scale = settings.sizePct / 100f
-        val screen = screenSize()
+        val frame = frame()
         if (settings.style == BubbleSettings.STYLE_CIRCLE) {
             val diameter = BubbleSettings.CIRCLE_DIAMETER_DP * d * scale
             val padding = BubbleSettings.CIRCLE_PADDING_DP * d * scale
@@ -305,10 +326,9 @@ class FloatingButtonService : Service() {
             params.height = (BubbleSettings.EDGE_WINDOW_HEIGHT_DP * d * scale).roundToInt()
             v.pillWidth = BubbleSettings.PILL_WIDTH_DP * d * scale
             v.pillHeight = BubbleSettings.PILL_HEIGHT_DP * d * scale
-            v.invalidate()
         }
-        params.x = dockedX(settings.side, screen.x)
-        params.y = yFor(settings.yFraction, topLimit(), bottomLimit(screen.y), params.height)
+        params.x = dockedX(settings.side, frame.screen.x)
+        params.y = yFor(settings.yFraction, frame.top, frame.bottom, params.height)
         params.alpha = if (hidden) 0f else 1f
         v.style = settings.style
         // Re-resolved on every layout, so "system colour" follows theme changes (onConfigurationChanged).
@@ -324,7 +344,7 @@ class FloatingButtonService : Service() {
         v.alpha = if (awake) 1f else settings.idleOpacityPct / 100f
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             // Keep the system back gesture from stealing drags that start on the button.
-            v.systemGestureExclusionRects = listOf(Rect(0, 0, params.width, params.height))
+            root?.systemGestureExclusionRects = listOf(Rect(0, 0, params.width, params.height))
         }
     }
 
@@ -345,7 +365,7 @@ class FloatingButtonService : Service() {
     private fun applyLayout() {
         val v = view ?: return
         updateGeometry()
-        layoutButton(v)
+        layoutButton()
     }
 
     /**
@@ -401,7 +421,7 @@ class FloatingButtonService : Service() {
             }
             params.x = x.roundToInt()
             params.y = y.roundToInt().coerceIn(minY, maxY.coerceAtLeast(minY))
-            layoutButton(v)
+            layoutButton()
             choreographer.postFrameCallback(this)
         }
     }
@@ -426,14 +446,14 @@ class FloatingButtonService : Service() {
         } else {
             params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
         }
-        layoutButton(v)
+        layoutButton()
         // Hiding the halo is part of the tap (see onTap): only its return is handled here.
         if (!hide) halo?.restoreAfterCapture()
     }
 
     /** Applies [params] to the button's window, and moves the halo with it. */
-    private fun layoutButton(v: View) {
-        runCatching { wm.updateViewLayout(v, params) }
+    private fun layoutButton() {
+        root?.let { runCatching { wm.updateViewLayout(it, params) } }
         syncHalo()
     }
 
@@ -460,6 +480,7 @@ class FloatingButtonService : Service() {
             return
         }
         val v = view ?: return fire(t0)
+        val r = root ?: return fire(t0)
         var fired = false
         val go = object : Runnable {
             override fun run() {
@@ -481,7 +502,7 @@ class FloatingButtonService : Service() {
         // Deterministic part: draw an empty frame and only fire once SurfaceFlinger reports that
         // frame as committed, i.e. the button is no longer part of what the screen capture sees.
         v.contentHidden = true
-        val surface = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) v.rootSurfaceControl else null
+        val surface = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) r.rootSurfaceControl else null
         if (surface != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val t = SurfaceControl.Transaction()
             t.addTransactionCommittedListener(mainExecutor) { gone() }
@@ -539,7 +560,7 @@ class FloatingButtonService : Service() {
         private var baseH = 0
         /** Screen size, read once per drag: asking the window manager on every move costs time. */
         private var dragScreen = Point()
-        /** [topLimit] / [bottomLimit] for this drag: the button stays between the status and navigation bars. */
+        /** The [Frame]'s band for this drag: the button stays between the status and navigation bars. */
         private var dragTop = 0
         private var dragBottom = 0
         /** Button scale once held on the target, so it fits inside the circle whatever its size setting. */
@@ -670,9 +691,13 @@ class FloatingButtonService : Service() {
             view?.animate()?.cancel()
             baseW = params.width
             baseH = params.height
-            dragScreen = screenSize()
-            dragTop = topLimit()
-            dragBottom = bottomLimit(dragScreen.y)
+            val frame = frame()
+            dragScreen = frame.screen
+            dragTop = frame.top
+            dragBottom = frame.bottom
+            // Drawn once into a GPU layer for the drag and the glide after it: the dozens of frames
+            // that move it only blend that layer. Dropped again once it lands (settleAndSave).
+            view?.setLayerType(View.LAYER_TYPE_HARDWARE, null)
             val t = target?.takeIf { settings.dragToDismiss && it.attached }
             dismissEnabled = t != null
             // Switched off: a drag only moves the button, exactly as before the X existed.
@@ -810,7 +835,7 @@ class FloatingButtonService : Service() {
             v.alpha = 1f - (1f - DismissTarget.HELD_BUTTON_ALPHA) * p
             // On the X, the red ring takes the halo's place.
             haloFade = 1f - p
-            layoutButton(v)
+            layoutButton()
         }
 
         /** Drag over without turning off: drop the magnet and the target, leave the button at the finger. */
@@ -878,6 +903,7 @@ class FloatingButtonService : Service() {
             view?.side = side
             cancelSettle()
             settle = Settle(dockedX(side, screen.x), toY, vx, vy, minY = top, maxY = maxY) {
+                view?.setLayerType(View.LAYER_TYPE_NONE, null)
                 // Lay out from the settings even if side and height are unchanged (then the prefs
                 // write below is a no-op and the change listener never fires).
                 applyLayout()

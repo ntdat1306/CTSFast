@@ -430,6 +430,8 @@ private fun SwatchGrid(
     onPick: (Int) -> Unit,
 ) {
     val context = LocalContext.current
+    // One painter for all the swatches: each draw sets its colours before drawing.
+    val painter = remember { BubblePainter(context) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         colors.chunked(SWATCHES_PER_ROW).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -438,6 +440,7 @@ private fun SwatchGrid(
                         val fill = BubbleSettings.resolveColor(context, choice, randomPalette)
                         val random = choice == BubbleSettings.COLOR_RANDOM
                         ColorSwatch(
+                            painter = painter,
                             core = BubbleSettings.orbCore(choice, fill, gradientOn, randomPalette),
                             fill = fill,
                             // The roll button: tapping it again rolls again, so it says so.
@@ -462,6 +465,7 @@ private const val SWATCHES_PER_ROW = 6
  */
 @Composable
 private fun ColorSwatch(
+    painter: BubblePainter,
     core: Array<Blob>,
     fill: Int,
     label: String,
@@ -470,8 +474,6 @@ private fun ColorSwatch(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    val context = LocalContext.current
-    val painter = remember { BubblePainter(context) }
     Box(
         Modifier
             .widthIn(max = 48.dp)

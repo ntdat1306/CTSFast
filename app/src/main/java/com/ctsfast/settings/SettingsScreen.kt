@@ -79,6 +79,7 @@ fun SettingsScreen(
             // The home list keeps its scroll position across visits to sub-pages (homeListState lives
             // outside key()); each sub-page starts from the top every time it is opened.
             val listState = if (page == null) homeListState else rememberLazyListState()
+            val home = if (page == null) rememberHomeStatus(refreshTick) else null
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
@@ -92,7 +93,7 @@ fun SettingsScreen(
             ) {
                 item { Header(page, onNavigate, power) }
                 when (page) {
-                    null -> homePage(refreshTick, power, onTestTrigger, onNavigate)
+                    null -> homePage(home!!, power, onTestTrigger, onNavigate)
                     SettingsPage.BUBBLE -> bubblePage(refreshTick, power)
                     SettingsPage.ASSISTANT -> assistantPage(refreshTick)
                     SettingsPage.TRIGGER -> triggerPage()
