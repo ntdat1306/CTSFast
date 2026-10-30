@@ -315,6 +315,7 @@ class FloatingButtonService : Service() {
             params.width = box
             params.height = box
             v.diameter = diameter
+            v.design = settings.design
             // "Quầng sáng" on: the full halo in its own window (or the fitted one if that window
             // could not be added); off: no halo window, and only the light shadow in this one.
             halo?.setDiameter(if (settings.halo) diameter else null)
@@ -326,6 +327,7 @@ class FloatingButtonService : Service() {
             params.height = (BubbleSettings.EDGE_WINDOW_HEIGHT_DP * d * scale).roundToInt()
             v.pillWidth = BubbleSettings.PILL_WIDTH_DP * d * scale
             v.pillHeight = BubbleSettings.PILL_HEIGHT_DP * d * scale
+            v.tabDesign = settings.tabDesign
         }
         params.x = dockedX(settings.side, frame.screen.x)
         params.y = yFor(settings.yFraction, frame.top, frame.bottom, params.height)
@@ -541,8 +543,40 @@ class FloatingButtonService : Service() {
         }.onFailure { Log.e(TAG, "cannot open settings from button", it) }
     }
 
+    /** Long press: this app's Settings, or the Gemini panel ([BubbleSettings.longPress]). */
+    private fun onLongPress() {
+        if (settings.longPress == BubbleSettings.LONG_PRESS_GEMINI) openGemini() else openSettings()
+    }
+
     /**
-     * Tap = trigger, long-press = settings, drag = move (snaps to the nearest edge on release).
+     * The Gemini panel ("Ask Gemini", with its Live button), as a long press of the power key opens it:
+     * the same binder call as CTS without the CTS entry point, from this warm process, so it is as
+     * fast as a tap. Checked first: without the Gemini app, the Google app or Google as the default
+     * assistant, a toast says what is missing and Settings opens on the Bubble page, whose Gemini
+     * card has the buttons to fix it. The button is not hidden: the panel captures the screen only
+     * when its "Ask about screen" chip is tapped, later.
+     */
+    private fun openGemini() {
+        val t0 = SystemClock.uptimeMillis()
+        val problem = SystemChecks.gemini(this).problem
+        if (problem != null) {
+            Log.w(TAG, "gemini: not ready: $problem")
+            Toast.makeText(this, "Không gọi được Gemini: $problem. Xem Cài đặt → Bong bóng → Hành vi.", Toast.LENGTH_LONG).show()
+            openSettings()
+            return
+        }
+        val config = TriggerConfig.load(this)
+        val o = CtsTrigger.showAssistant(config.flags, config.attributionTag)
+        CtsTrigger.flushResolveLog()
+        Log.i(TAG, "gemini: ok=${o.success} t1-t0=${o.t1 - t0}ms (resolve=${o.resolveMs}) t2-t1=${o.t2 - o.t1}ms")
+        if (!o.success) {
+            Toast.makeText(this, "Không gọi được Gemini. Kiểm tra trợ lý mặc định là Google và cập nhật Google app.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    /**
+     * Tap = trigger, long-press = settings or Gemini ([onLongPress]), drag = move (snaps to the
+     * nearest edge on release).
      * While dragging, an X appears at the bottom (Messenger-style): the button snaps onto it when
      * pulled close, and letting go there turns the floating button off.
      */
@@ -583,7 +617,7 @@ class FloatingButtonService : Service() {
         private val longPress = Runnable {
             longPressed = true
             view?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-            openSettings()
+            onLongPress()
         }
 
         override fun onTouch(v: View, e: MotionEvent): Boolean {

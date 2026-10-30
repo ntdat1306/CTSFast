@@ -299,7 +299,7 @@ private fun GoogleCard(refreshTick: Int) {
         )
         Hint(
             "Trong chi tiết app Google: pin \"Không hạn chế\", bật Tự khởi động, cho phép chạy nền. " +
-                "Nếu Google bị OriginOS đóng băng, lần mở CTS đầu tiên sẽ chậm."
+                "Nếu Google bị điện thoại dọn khỏi bộ nhớ, lần mở CTS đầu tiên sẽ chậm."
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { SystemChecks.openAppDetails(context, GOOGLE_PACKAGE) }) { Text("Chi tiết app Google") }
@@ -315,7 +315,7 @@ private fun GuideCard() = Column(verticalArrangement = Arrangement.spacedBy(24.d
             "1. Nút nổi (hoặc nút trợ năng): không mở activity nào, app luôn sẵn sàng. Nút nổi không cần trợ năng " +
                 "nên không làm app ngân hàng chặn.\n\n" +
                 "2. Gán mở app \"CTS Fast\" vào cử chỉ, phím tắt hoặc quả cầu nổi: CTS chụp đúng màn hình đang mở. " +
-                "Thanh cạnh bên của OriginOS có thể mở app chậm từ lần thứ hai.\n\n" +
+                "Thanh cạnh bên của một số điện thoại có thể mở app chậm từ lần thứ hai.\n\n" +
                 "3. Tile Quick Settings: phải chờ panel thu lại (delay tile trong \"Khi gọi CTS\").\n\n" +
                 "Bấm icon ở màn hình chính thì CTS sẽ chụp launcher.",
             style = MaterialTheme.typography.bodyMedium,
@@ -323,7 +323,8 @@ private fun GuideCard() = Column(verticalArrangement = Arrangement.spacedBy(24.d
     }
     Section("Nút nổi") {
         Text(
-            "Chạm: mở CTS · Giữ: mở cài đặt · Kéo: di chuyển (tự hít vào mép gần nhất).\n\n" +
+            "Chạm: mở CTS · Giữ: mở cài đặt, hoặc mở bảng Gemini (Ask Gemini, có nút Live) nếu chọn ở Bong bóng → Hành vi · " +
+                "Kéo: di chuyển (tự hít vào mép gần nhất).\n\n" +
                 "Kéo nút xuống dấu X hiện ở cuối màn hình rồi thả (hoặc hất mạnh nút về phía X) để tắt nút nổi, " +
                 "giống bong bóng chat Messenger. Bỏ được ở Bong bóng → Hành vi.\n\n" +
                 "Khi bật, nút không chạy timer hay quét gì, chỉ giữ app trong bộ nhớ; tắt là giải phóng hoàn toàn. " +
@@ -336,7 +337,7 @@ private fun GuideCard() = Column(verticalArrangement = Arrangement.spacedBy(24.d
     }
     Section("Mở màn hình cài đặt này") {
         Text(
-            "Giữ icon app → \"Cài đặt\", giữ nút nổi, chạm vào thông báo của nút nổi, hoặc giữ tile.",
+            "Giữ icon app → \"Cài đặt\", giữ nút nổi (khi chưa đổi thành Gemini), chạm vào thông báo của nút nổi, hoặc giữ tile.",
             style = MaterialTheme.typography.bodyMedium,
         )
     }

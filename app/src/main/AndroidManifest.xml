@@ -14,9 +14,10 @@
         android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
 
-    <!-- Package visibility (API 30+) for the Google app status checks. -->
+    <!-- Package visibility (API 30+) for the Google app and Gemini status checks. -->
     <queries>
         <package android:name="com.google.android.googlequicksearchbox" />
+        <package android:name="com.google.android.apps.bard" />
     </queries>
 
     <application

@@ -97,7 +97,21 @@ object CtsTrigger {
     }
 
     /** Fires Circle to Search. Never throws: any failure is reported through [TriggerOutcome]. */
-    fun trigger(entryPoint: Int, flags: Int, attributionTag: String?): TriggerOutcome {
+    fun trigger(entryPoint: Int, flags: Int, attributionTag: String?): TriggerOutcome =
+        showSession(entryPoint, flags, attributionTag)
+
+    /**
+     * Opens the default assistant's own panel instead of CTS: with Gemini as the assistant, the
+     * "Ask Gemini" sheet (with its "Ask about screen" chip and the Live button) that a long press of the
+     * power key shows. The very same binder call, only without `omni.entry_point`: that key is what
+     * makes the Google app open Circle to Search; without it the session is the plain assistant one
+     * (MiCTS's "VISTrigger" flavour works this way). Never throws.
+     */
+    fun showAssistant(flags: Int, attributionTag: String?): TriggerOutcome =
+        showSession(null, flags, attributionTag)
+
+    /** [entryPoint] null = the assistant's own session (no `omni.entry_point`). */
+    private fun showSession(entryPoint: Int?, flags: Int, attributionTag: String?): TriggerOutcome {
         var resolveMs = 0L
         var t1 = SystemClock.uptimeMillis()
         try {
@@ -132,10 +146,10 @@ object CtsTrigger {
         }
     }
 
-    private fun call(r: Resolved, entryPoint: Int, flags: Int, attributionTag: String?): Boolean {
+    private fun call(r: Resolved, entryPoint: Int?, flags: Int, attributionTag: String?): Boolean {
         val bundle = Bundle(2).apply {
             putLong("invocation_time_ms", SystemClock.elapsedRealtime())
-            putInt("omni.entry_point", entryPoint)
+            if (entryPoint != null) putInt("omni.entry_point", entryPoint)
         }
         val args = buildArgs(r.paramTypes, bundle, flags, attributionTag)
         return r.method.invoke(r.proxy, *args) as? Boolean ?: false

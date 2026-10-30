@@ -5,6 +5,7 @@ import android.Manifest
 import android.content.Context
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.Canvas as NativeCanvas
 import android.os.Build
 import android.widget.Toast
@@ -15,6 +16,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,6 +34,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilledTonalButton
@@ -56,9 +59,12 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -74,6 +80,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ctsfast.R
+import com.ctsfast.diagnostics.GEMINI_PACKAGE
+import com.ctsfast.diagnostics.GOOGLE_PACKAGE
+import com.ctsfast.diagnostics.GeminiStatus
 import com.ctsfast.diagnostics.SystemChecks
 import com.ctsfast.entry.bubble.Blob
 import com.ctsfast.entry.bubble.Bubble
@@ -198,7 +207,7 @@ internal fun Orb(size: Dp, settings: BubbleSettings, modifier: Modifier = Modifi
         Canvas(Modifier.requiredSize(size * reach).alpha(alpha)) {
             painter.setColors(fill, gradient, core, settings.glass, settings.randomPalette)
             val d = this.size.minDimension / reach
-            drawIntoCanvas { drawOrb(painter, it.nativeCanvas, center.x, center.y, d, settings.halo) }
+            drawIntoCanvas { drawOrb(painter, it.nativeCanvas, center.x, center.y, d, settings.halo, settings.design) }
         }
     }
 }
@@ -207,13 +216,21 @@ internal fun Orb(size: Dp, settings: BubbleSettings, modifier: Modifier = Modifi
  * The orb as the overlay shows it: with [halo] ("Quầng sáng"), the design's full halo under it (the
  * overlay's halo window); without, only its light shadow.
  */
-private fun drawOrb(painter: BubblePainter, canvas: NativeCanvas, cx: Float, cy: Float, d: Float, halo: Boolean) {
+private fun drawOrb(
+    painter: BubblePainter, canvas: NativeCanvas, cx: Float, cy: Float, d: Float, halo: Boolean, design: Int,
+) {
     if (halo) {
         painter.drawDesignHalo(canvas, cx, cy, d)
-        painter.drawBubble(canvas, cx, cy, d, fittedHalo = false)
+        painter.drawBubble(canvas, cx, cy, d, fittedHalo = false, design = design)
     } else {
-        painter.drawBubble(canvas, cx, cy, d, glow = false)
+        painter.drawBubble(canvas, cx, cy, d, glow = false, design = design)
     }
+}
+
+/** "Kiểu n · name" of [design] in [designs] (the bubble's or the bar's), for the picker's heading. */
+internal fun designName(design: Int, designs: List<Pair<Int, String>> = BubbleSettings.DESIGNS): String {
+    val index = designs.indexOfFirst { it.first == design }.coerceAtLeast(0)
+    return "Kiểu ${index + 1} · ${designs[index].second}"
 }
 
 /** Display name of colour [choice], or null for a colour saved by an older version and no longer offered. */
@@ -239,7 +256,7 @@ private fun BubbleLook() {
     var opacity by remember {
         mutableFloatStateOf(prefs.getInt(BubbleSettings.KEY_OPACITY, BubbleSettings.DEFAULT_OPACITY).toFloat())
     }
-    var colorChoice by remember { mutableIntStateOf(prefs.getInt(BubbleSettings.KEY_COLOR, BubbleSettings.DEFAULT_COLOR)) }
+    var colorChoice by remember { mutableIntStateOf(BubbleSettings.colorChoice(prefs)) }
     val colors = remember {
         // "Theo hình nền" comes first, where Android has a wallpaper accent to follow; "Ngẫu nhiên" last.
         val system = if (BubbleSettings.systemColorAvailable) {
@@ -259,6 +276,14 @@ private fun BubbleLook() {
     var gradientOn by remember { mutableStateOf(prefs.getBoolean(BubbleSettings.KEY_GRADIENT, BubbleSettings.DEFAULT_GRADIENT)) }
     var glassOn by remember { mutableStateOf(prefs.getBoolean(BubbleSettings.KEY_GLASS, BubbleSettings.DEFAULT_GLASS)) }
     var haloOn by remember { mutableStateOf(prefs.getBoolean(BubbleSettings.KEY_HALO, BubbleSettings.DEFAULT_HALO)) }
+    var design by remember { mutableIntStateOf(BubbleSettings.load(context).design) }
+    var tabDesign by remember { mutableIntStateOf(BubbleSettings.load(context).tabDesign) }
+    // The first design of either style is the original, the only one the glass switch applies to.
+    val originalDesign = if (style == BubbleSettings.STYLE_CIRCLE) {
+        design == BubbleSettings.DESIGN_ORB
+    } else {
+        tabDesign == BubbleSettings.TAB_GLASS
+    }
     fun storedVertical() = prefs.getFloat(BubbleSettings.KEY_Y, BubbleSettings.DEFAULT_Y).coerceIn(0f, 1f) * 100f
     var vertical by remember { mutableFloatStateOf(storedVertical()) }
     // The height also changes when the button is dragged or reset while this page is open: follow it.
@@ -276,17 +301,47 @@ private fun BubbleLook() {
         BubblePreview(
             style, fill, BubbleSettings.gradientFor(colorChoice, gradientOn),
             BubbleSettings.orbCore(colorChoice, fill, gradientOn, randomPalette), glassOn, haloOn, randomPalette,
-            size.roundToInt(), opacity.roundToInt(), edgeHide.roundToInt(),
+            size.roundToInt(), opacity.roundToInt(), edgeHide.roundToInt(), design, tabDesign,
         )
 
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Overline("Kiểu")
+            // "Dạng nút", not "Kiểu": the bubble's designs below are "Kiểu 1…4".
+            Overline("Dạng nút")
             Segmented(
                 listOf(BubbleSettings.STYLE_CIRCLE to "Bong bóng", BubbleSettings.STYLE_EDGE to "Thanh mép"),
                 selected = style,
             ) {
                 style = it
                 prefs.edit().putInt(BubbleSettings.KEY_STYLE, it).apply()
+            }
+        }
+
+        // The designs of the chosen style: the bubble's, or the bar's.
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            val designs = if (circle) BubbleSettings.DESIGNS else BubbleSettings.TAB_DESIGNS
+            val current = if (circle) design else tabDesign
+            Overline(
+                if (circle) "Mẫu bong bóng" else "Mẫu thanh mép",
+                trailing = designName(current, designs),
+                trailingColor = Halo.colors.ink,
+            )
+            DesignPicker(
+                designs = designs,
+                tab = !circle,
+                selected = current,
+                fill = fill,
+                gradient = BubbleSettings.gradientFor(colorChoice, gradientOn),
+                core = BubbleSettings.orbCore(colorChoice, fill, gradientOn, randomPalette),
+                glass = glassOn,
+                quad = randomPalette,
+            ) {
+                if (circle) {
+                    design = it
+                    prefs.edit().putInt(BubbleSettings.KEY_DESIGN, it).apply()
+                } else {
+                    tabDesign = it
+                    prefs.edit().putInt(BubbleSettings.KEY_TAB_DESIGN, it).apply()
+                }
             }
         }
 
@@ -308,7 +363,7 @@ private fun BubbleLook() {
                     colorChoice = it
                 }
                 Text(
-                    "Màu nằm trong lõi; vỏ trắng sữa, hoặc kính tối khi máy ở chế độ tối." +
+                    (if (originalDesign) "Màu nằm trong lõi; vỏ trắng sữa, hoặc kính tối khi máy ở chế độ tối." else "Màu dùng cho mẫu đang chọn.") +
                         if (BubbleSettings.systemColorAvailable) " A = lấy theo hình nền (Material You)." else "",
                     style = MaterialTheme.typography.bodySmall,
                     color = Halo.colors.ink2,
@@ -326,22 +381,25 @@ private fun BubbleLook() {
                     },
                     padding = RowPadding,
                 )
-                // Both styles share the material: glass (frosted, colour blurred inside) or plain.
-                GroupDivider()
-                SwitchRow(
-                    title = "Hiệu ứng kính",
-                    subtitle = when {
-                        glassOn -> "Nền trong, màu nhoè trong lớp sương, viền sáng"
-                        circle -> "Tắt: nền trơn theo giao diện máy, ngôi sao mang màu"
-                        else -> "Tắt: nền trơn theo giao diện máy, dải màu rõ nét"
-                    },
-                    checked = glassOn,
-                    onChange = {
-                        glassOn = it
-                        prefs.edit().putBoolean(BubbleSettings.KEY_GLASS, it).apply()
-                    },
-                    padding = RowPadding,
-                )
+                // Both styles share the material: glass (frosted, colour blurred inside) or plain. The
+                // other designs have their own material, so it only shows for each style's Kiểu 1.
+                if (originalDesign) {
+                    GroupDivider()
+                    SwitchRow(
+                        title = "Hiệu ứng kính",
+                        subtitle = when {
+                            glassOn -> "Nền trong, màu nhoè trong lớp sương, viền sáng"
+                            circle -> "Tắt: nền trơn theo giao diện máy, ngôi sao mang màu"
+                            else -> "Tắt: nền trơn theo giao diện máy, dải màu rõ nét"
+                        },
+                        checked = glassOn,
+                        onChange = {
+                            glassOn = it
+                            prefs.edit().putBoolean(BubbleSettings.KEY_GLASS, it).apply()
+                        },
+                        padding = RowPadding,
+                    )
+                }
                 if (circle) {
                     GroupDivider()
                     SwitchRow(
@@ -502,13 +560,95 @@ private val SWATCH_MARK = Color(0xFF2B2F6B)
 private val SWATCH_MARK_DARK = Color(0xFFE7EAFC)
 
 /**
+ * "Mẫu bong bóng" / "Mẫu thanh mép": one tile per design in [designs], each drawing the bubble (or,
+ * with [tab], the bar, free-floating) in the chosen colour with the overlay's own painter, "Kiểu n"
+ * under it; the chosen tile gets the accent ring.
+ */
+@Composable
+private fun DesignPicker(
+    designs: List<Pair<Int, String>>,
+    tab: Boolean,
+    selected: Int,
+    fill: Int,
+    gradient: Int,
+    core: Array<Blob>,
+    glass: Boolean,
+    quad: IntArray,
+    onPick: (Int) -> Unit,
+) {
+    val context = LocalContext.current
+    val painter = remember { BubblePainter(context) }
+    val tilePx = with(LocalDensity.current) { TILE_SIZE.roundToPx() }
+    val c = Halo.colors
+    HaloCard(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp)) {
+        Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            designs.forEachIndexed { index, (design, name) ->
+                val isSelected = design == selected
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(16.dp))
+                        .border(2.dp, if (isSelected) c.accent else Color.Transparent, RoundedCornerShape(16.dp))
+                        .selectable(selected = isSelected, role = Role.RadioButton, onClick = { onPick(design) })
+                        .semantics { contentDescription = "Kiểu ${index + 1}, $name" }
+                        .padding(vertical = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    // Drawn once on the CPU into a bitmap (again only when the colour, design or theme
+                    // changes): every design brings its own gradients and blurs, and drawing them all
+                    // at once on the GPU means compiling many shader programs as the page opens.
+                    val dark = isSystemInDarkTheme()
+                    val tile = remember(design, tab, fill, gradient, core.contentHashCode(), glass, quad.contentHashCode(), dark, tilePx) {
+                        designTile(painter, tilePx, tab, design, fill, gradient, core, glass, quad)
+                    }
+                    Image(tile, contentDescription = null, modifier = Modifier.size(TILE_SIZE))
+                    Text(
+                        "Kiểu ${index + 1}",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (isSelected) c.ink else c.ink2,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private val TILE_SIZE = 56.dp
+
+/**
+ * One picker tile, [px] square: the bubble with room for its shadow, or the bar (free-floating) at
+ * the tile's height less room for its shadow, in the given colours, drawn on a software canvas.
+ */
+private fun designTile(
+    painter: BubblePainter, px: Int, tab: Boolean, design: Int,
+    fill: Int, gradient: Int, core: Array<Blob>, glass: Boolean, quad: IntArray,
+): ImageBitmap {
+    val bitmap = Bitmap.createBitmap(px.coerceAtLeast(1), px.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+    val canvas = NativeCanvas(bitmap)
+    painter.setColors(fill, gradient, core, glass, quad)
+    val c = px / 2f
+    if (tab) {
+        val h = px * BubbleSettings.PILL_HEIGHT_DP.toFloat() / BubbleSettings.EDGE_WINDOW_HEIGHT_DP
+        val w = h * BubbleSettings.PILL_WIDTH_DP / BubbleSettings.PILL_HEIGHT_DP
+        painter.drawTab(canvas, c, c, w, h, attachedSide = null, design)
+    } else {
+        val d = px * BubbleSettings.CIRCLE_DIAMETER_DP.toFloat() /
+            (BubbleSettings.CIRCLE_DIAMETER_DP + 2f * BubbleSettings.CIRCLE_PADDING_DP)
+        painter.drawBubble(canvas, c, c, d, glow = false, design = design)
+    }
+    return bitmap.asImageBitmap()
+}
+
+/**
  * True-size preview over a stand-in app screen: the button docked on the right edge (clipped like a
  * real screen edge), at its idle opacity, with the edge position under the bubble.
  */
 @Composable
 private fun BubblePreview(
     style: Int, fillArgb: Int, gradient: Int, core: Array<Blob>, glass: Boolean, halo: Boolean, quad: IntArray,
-    sizePct: Int, opacityPct: Int, edgeHidePct: Int,
+    sizePct: Int, opacityPct: Int, edgeHidePct: Int, design: Int, tabDesign: Int,
 ) {
     // The overlay's own painter, so the preview is exactly what the button will look like.
     val context = LocalContext.current
@@ -550,11 +690,11 @@ private fun BubblePreview(
             drawIntoCanvas { cv ->
                 if (circle) {
                     val d = BubbleSettings.CIRCLE_DIAMETER_DP.dp.toPx() * scale
-                    drawOrb(painter, cv.nativeCanvas, size.width - circleInset(density), y, d, halo)
+                    drawOrb(painter, cv.nativeCanvas, size.width - circleInset(density), y, d, halo, design)
                 } else {
                     val w = BubbleSettings.PILL_WIDTH_DP.dp.toPx() * scale
                     val h = BubbleSettings.PILL_HEIGHT_DP.dp.toPx() * scale
-                    painter.drawTab(cv.nativeCanvas, size.width, y, w, h, BubbleSettings.SIDE_RIGHT)
+                    painter.drawTab(cv.nativeCanvas, size.width, y, w, h, BubbleSettings.SIDE_RIGHT, tabDesign)
                 }
             }
         }
@@ -628,6 +768,12 @@ private fun BubbleBehaviour(refreshTick: Int, power: BubblePower) {
     var dragToDismiss by remember {
         mutableStateOf(prefs.getBoolean(BubbleSettings.KEY_DRAG_DISMISS, BubbleSettings.DEFAULT_DRAG_DISMISS))
     }
+    var longPress by remember {
+        mutableIntStateOf(prefs.getInt(BubbleSettings.KEY_LONG_PRESS, BubbleSettings.DEFAULT_LONG_PRESS))
+    }
+    val geminiChosen = longPress == BubbleSettings.LONG_PRESS_GEMINI
+    // Re-read on resume: the user may just have installed Gemini or changed the default assistant.
+    val gemini = remember(refreshTick) { SystemChecks.gemini(context) }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Overline("Hành vi")
@@ -730,8 +876,55 @@ private fun BubbleBehaviour(refreshTick: Int, power: BubblePower) {
                 })
             }
             GroupDivider()
-            RowText("Thao tác", "Chạm: mở CTS · Giữ: cài đặt · Kéo: di chuyển", Modifier.padding(RowPadding))
+            Column(Modifier.padding(RowPadding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                RowText(
+                    "Giữ nút nổi",
+                    if (geminiChosen) "Mở bảng Gemini (Ask Gemini, có nút Live) như khi giữ nút nguồn" else "Mở trang cài đặt này",
+                )
+                Segmented(
+                    listOf(BubbleSettings.LONG_PRESS_SETTINGS to "Cài đặt", BubbleSettings.LONG_PRESS_GEMINI to "Gemini"),
+                    selected = longPress,
+                ) {
+                    longPress = it
+                    prefs.edit().putInt(BubbleSettings.KEY_LONG_PRESS, it).apply()
+                }
+                if (geminiChosen) GeminiReadiness(gemini)
+            }
+            GroupDivider()
+            RowText(
+                "Thao tác",
+                "Chạm: mở CTS · Giữ: ${if (geminiChosen) "Gemini" else "cài đặt"} · Kéo: di chuyển",
+                Modifier.padding(RowPadding),
+            )
         }
+    }
+}
+
+/**
+ * Under the "Gemini" choice: whether the panel can open now, and the one button that fixes the first
+ * missing piece (install or enable Gemini / the Google app, pick the default assistant). The button
+ * itself shows the same message as a toast and brings the user here when something is missing.
+ */
+@Composable
+private fun GeminiReadiness(status: GeminiStatus) {
+    val context = LocalContext.current
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (status.ready) {
+            StatusChip("Sẵn sàng · Gemini ${status.geminiVersion ?: ""}".trimEnd(), Tone.SUCCESS)
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatusChip(status.problem ?: "", Tone.WARNING, Modifier.weight(1f, fill = false))
+                when {
+                    !status.androidOk -> Unit
+                    !status.geminiInstalled -> SmallTonalButton("Cài Gemini") { SystemChecks.openPlayStore(context, GEMINI_PACKAGE) }
+                    !status.geminiEnabled -> SmallTonalButton("Bật") { SystemChecks.openAppDetails(context, GEMINI_PACKAGE) }
+                    !status.googleInstalled -> SmallTonalButton("Cài Google") { SystemChecks.openPlayStore(context, GOOGLE_PACKAGE) }
+                    !status.googleEnabled -> SmallTonalButton("Bật") { SystemChecks.openAppDetails(context, GOOGLE_PACKAGE) }
+                    else -> SmallTonalButton("Chọn trợ lý") { SystemChecks.openDefaultAppsSettings(context) }
+                }
+            }
+        }
+        Hint("Bảng hiện ra là trợ lý đang chọn trong Google app: nếu thấy Google Assistant cũ, mở app Gemini và chuyển sang Gemini.")
     }
 }
 
@@ -745,7 +938,7 @@ internal fun SmallTonalButton(text: String, onClick: () -> Unit) {
     ) { Text(text, style = MaterialTheme.typography.labelLarge, fontSize = 14.sp) }
 }
 
-/** The OriginOS tip: what to do when the button keeps disappearing. */
+/** The keep-alive tip: what to do when the phone's background cleanup keeps killing the button. */
 @Composable
 private fun KeepAliveTip() {
     val context = LocalContext.current
@@ -764,7 +957,7 @@ private fun KeepAliveTip() {
             Text(
                 buildAnnotatedString {
                     withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append("Bong bóng tự biến mất?") }
-                    append(" Trên OriginOS, tắt tối ưu pin, bật Tự khởi động và khoá app trong đa nhiệm.")
+                    append(" Trong cài đặt điện thoại, tắt tối ưu pin cho app này, cho phép tự khởi động và khoá app trong đa nhiệm.")
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = c.warningInk,

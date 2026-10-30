@@ -21,6 +21,12 @@ import com.ctsfast.trigger.TAG
 
 const val GOOGLE_PACKAGE = "com.google.android.googlequicksearchbox"
 
+/**
+ * The Gemini app. A thin shell: the Gemini UI itself (the panel, Live) runs inside the Google app, which
+ * is why both have to be in place and Google has to be the default assistant for the panel to open.
+ */
+const val GEMINI_PACKAGE = "com.google.android.apps.bard"
+
 /** Default assistant as read from `Settings.Secure`. Raw values are null when unreadable or unset. */
 class AssistantStatus(val assistant: String?, val voiceInteractionService: String?, val readable: Boolean) {
     /** true/false when at least one key could be read, null when neither was readable. */
@@ -43,7 +49,64 @@ class GoogleAppStatus(
     val running: Boolean?,
 )
 
+/**
+ * Whether a long press of the floating button can open the Gemini panel (see [SystemChecks.gemini]).
+ * [problem] names the first thing to fix, phrased for a Toast or a status chip; null when all is in place.
+ */
+class GeminiStatus(
+    val androidOk: Boolean,
+    val geminiInstalled: Boolean,
+    val geminiEnabled: Boolean,
+    val geminiVersion: String?,
+    val googleInstalled: Boolean,
+    val googleEnabled: Boolean,
+    /** null when the setting is unreadable: not held against the user. */
+    val assistantIsGoogle: Boolean?,
+) {
+    val problem: String?
+        get() = when {
+            !androidOk -> "Gemini cần Android 10 trở lên"
+            !geminiInstalled -> "Chưa cài app Gemini"
+            !geminiEnabled -> "App Gemini đang bị tắt"
+            !googleInstalled -> "Chưa cài Google app"
+            !googleEnabled -> "Google app đang bị tắt"
+            assistantIsGoogle == false -> "Chưa đặt Google (Gemini) làm trợ lý mặc định"
+            else -> null
+        }
+
+    val ready: Boolean get() = problem == null
+}
+
 object SystemChecks {
+    /**
+     * Everything the Gemini panel needs: Android 10+ (Gemini's own floor), the Gemini app installed and
+     * enabled, the Google app installed and enabled (it hosts the panel), and Google as the default
+     * assistant (the panel is the assistant's session). Whether the assistant inside the Google app is
+     * Gemini or the old Google Assistant is not readable from outside; the Settings hint covers that case.
+     */
+    fun gemini(context: Context): GeminiStatus {
+        val pm = context.packageManager
+        val gemini = try {
+            pm.getPackageInfo(GEMINI_PACKAGE, 0)
+        } catch (_: PackageManager.NameNotFoundException) {
+            null
+        }
+        val google = try {
+            pm.getApplicationInfo(GOOGLE_PACKAGE, 0)
+        } catch (_: PackageManager.NameNotFoundException) {
+            null
+        }
+        return GeminiStatus(
+            androidOk = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q,
+            geminiInstalled = gemini != null,
+            geminiEnabled = gemini?.applicationInfo?.enabled ?: false,
+            geminiVersion = gemini?.versionName,
+            googleInstalled = google != null,
+            googleEnabled = google?.enabled ?: false,
+            assistantIsGoogle = assistant(context).isGoogle,
+        )
+    }
+
     fun assistant(context: Context): AssistantStatus {
         val cr = context.contentResolver
         var readable = false
@@ -151,6 +214,14 @@ object SystemChecks {
 
     fun openAccessibilitySettings(context: Context) {
         context.startFirst(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+    }
+
+    /** The app's page on Play (the Play app, else a browser), to install [pkg]. */
+    fun openPlayStore(context: Context, pkg: String) {
+        context.startFirst(
+            Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$pkg")),
+            Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$pkg")),
+        )
     }
 
     fun openOverlayPermissionSettings(context: Context) {

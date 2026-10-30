@@ -3,6 +3,7 @@ package com.ctsfast.entry.bubble
 
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.graphics.Color
 import android.os.Build
 import android.provider.Settings
@@ -52,6 +53,12 @@ data class BubbleSettings(
     val halo: Boolean,
     /** The four colours of [COLOR_RANDOM] ("Ngẫu nhiên"), rolled by [rollPalette] and kept until the next roll. */
     val randomPalette: IntArray,
+    /** What a long press of the button does: [LONG_PRESS_SETTINGS] or [LONG_PRESS_GEMINI]. */
+    val longPress: Int,
+    /** Round style only: how the bubble is drawn, one of [DESIGNS] ("Mẫu bong bóng"). */
+    val design: Int,
+    /** Edge style only: how the bar is drawn, one of [TAB_DESIGNS] ("Mẫu thanh mép"). */
+    val tabDesign: Int,
 ) {
     /** Field-by-field equality (the data class compares [randomPalette] by reference). */
     fun sameAs(other: BubbleSettings): Boolean =
@@ -75,6 +82,50 @@ data class BubbleSettings(
         const val KEY_GLASS = "bubble_glass"
         const val KEY_HALO = "bubble_halo"
         const val KEY_RANDOM_PALETTE = "bubble_random_palette"
+        const val KEY_LONG_PRESS = "bubble_long_press"
+        const val KEY_DESIGN = "bubble_design"
+
+        /** "Kiểu 1 · Quả cầu": the milky orb with colour deep inside, the sparkle on top (the original). */
+        const val DESIGN_ORB = 0
+        /** "Kiểu 2 · Giọt nước": a thick glass rim round a light disc holding a swirl of deeper colour. */
+        const val DESIGN_LIQUID = 1
+        /** "Kiểu 3 · Vòng sáng": a glowing ring of the colour on the shell, a coloured sparkle inside. */
+        const val DESIGN_RING = 2
+        /** "Kiểu 4 · Viên ngọc": the whole bubble a glossy sphere of the colour, the white sparkle on it. */
+        const val DESIGN_GEM = 3
+        const val DEFAULT_DESIGN = DESIGN_ORB
+        /** The designs in Settings order, with their names (shown as "Kiểu n · name"). */
+        val DESIGNS: List<Pair<Int, String>> = listOf(
+            DESIGN_ORB to "Quả cầu",
+            DESIGN_LIQUID to "Giọt nước",
+            DESIGN_RING to "Vòng sáng",
+            DESIGN_GEM to "Viên ngọc",
+        )
+
+        const val KEY_TAB_DESIGN = "bubble_tab_design"
+
+        /** "Kiểu 1 · Thanh kính": the frosted bar with a slim line of the colour (the original). */
+        const val TAB_GLASS = 0
+        /** "Kiểu 2 · Vạch sáng": no bar, only a glowing line of the colour close to the edge. */
+        const val TAB_LINE = 1
+        /** "Kiểu 3 · Viên màu": the bar filled with the colour along its length, a gloss and the sparkle. */
+        const val TAB_FILLED = 2
+        /** "Kiểu 4 · Nửa ngọc": half a glossy sphere of the colour rising from the edge, the sparkle on it. */
+        const val TAB_GEM = 3
+        const val DEFAULT_TAB_DESIGN = TAB_GLASS
+        /** The edge designs in Settings order, with their names (shown as "Kiểu n · name"). */
+        val TAB_DESIGNS: List<Pair<Int, String>> = listOf(
+            TAB_GLASS to "Thanh kính",
+            TAB_LINE to "Vạch sáng",
+            TAB_FILLED to "Viên màu",
+            TAB_GEM to "Nửa ngọc",
+        )
+
+        /** Long press opens this app's Settings (the Bubble page). */
+        const val LONG_PRESS_SETTINGS = 0
+        /** Long press opens the Gemini panel ("Ask Gemini"), as a long press of the power key does. */
+        const val LONG_PRESS_GEMINI = 1
+        const val DEFAULT_LONG_PRESS = LONG_PRESS_SETTINGS
 
         const val STYLE_EDGE = 0
         const val STYLE_CIRCLE = 1
@@ -84,23 +135,25 @@ data class BubbleSettings(
         const val COLOR_SYSTEM = 0
         /** Sentinel (fully transparent, never a real choice) meaning "Google logo colours". */
         const val COLOR_GOOGLE = 1
-        /** Sentinel (fully transparent, never a real choice) meaning "Cực quang", the four-hue aurora. */
-        const val COLOR_AURORA = 2
+        /**
+         * Retired sentinel: "Cực quang", the four-hue aurora, offered up to 1.24. A saved value loads as
+         * [DEFAULT_COLOR] ([colorChoice]); the aurora's colours live on as the "Ngẫu nhiên" fallback palette.
+         */
+        private const val COLOR_AURORA = 2
         /** Sentinel (fully transparent, never a real choice) meaning "Ngẫu nhiên", the rolled [randomPalette]. */
         const val COLOR_RANDOM = 3
         const val RANDOM_COLOR_LABEL = "Ngẫu nhiên"
-        const val DEFAULT_COLOR = COLOR_AURORA
+        const val DEFAULT_COLOR = COLOR_GOOGLE
         /** "Theo hình nền" below Android 12, where there is no system accent to follow. */
         private const val FALLBACK_ACCENT = 0xFF5B7CF0.toInt()
 
-        // Aurora: cyan, periwinkle, orchid and pink.
+        // Aurora: cyan, periwinkle, orchid and pink. The design's palette, now only the "Ngẫu nhiên"
+        // palette before the first roll (and the painter's starting colours).
         const val AURORA_CYAN = 0xFF7ED6E4.toInt()
         const val AURORA_PERIWINKLE = 0xFF8C98F4.toInt()
         const val AURORA_ORCHID = 0xFFEE7BE6.toInt()
         const val AURORA_PINK = 0xFFF59AAE.toInt()
-        /** Edge style: the aurora top to bottom along the bar. */
         val AURORA_LINEAR = intArrayOf(AURORA_CYAN, AURORA_PERIWINKLE, AURORA_ORCHID, AURORA_PINK)
-        val AURORA_LINEAR_STOPS = floatArrayOf(0f, 0.4f, 0.72f, 1f)
 
         // Official Google logo colours.
         const val GOOGLE_BLUE = 0xFF4285F4.toInt()
@@ -139,7 +192,6 @@ data class BubbleSettings(
          * goes first where available. Colours saved by older versions that are not listed still draw as saved.
          */
         val PALETTE: List<Pair<Int, String>> = listOf(
-            COLOR_AURORA to "Cực quang",
             COLOR_GOOGLE to "Google",
             0xFF5B7CF0.toInt() to "Xanh dương",
             0xFF9A7BF2.toInt() to "Tím",
@@ -154,16 +206,19 @@ data class BubbleSettings(
 
         val systemColorAvailable: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
+        /** The saved colour choice; the retired [COLOR_AURORA] reads as [DEFAULT_COLOR]. */
+        fun colorChoice(p: SharedPreferences): Int =
+            p.getInt(KEY_COLOR, DEFAULT_COLOR).takeIf { it != COLOR_AURORA } ?: DEFAULT_COLOR
+
         /**
          * The fill colour to draw. [COLOR_SYSTEM] reads the current Material You accent each time, so
          * a wallpaper/theme change is picked up on the next layout (the service re-lays out on
-         * configuration changes). Falls back to [FALLBACK_ACCENT] below Android 12. [COLOR_GOOGLE] and
-         * [COLOR_AURORA] are always drawn in their four colours ([gradientFor], [orbCore]); this
-         * returns one of them, which sets the glyph/outline contrast.
+         * configuration changes). Falls back to [FALLBACK_ACCENT] below Android 12. [COLOR_GOOGLE] is
+         * always drawn in its four colours ([gradientFor], [orbCore]); this returns one of them, which
+         * sets the glyph/outline contrast.
          */
         fun resolveColor(context: Context, choice: Int, random: IntArray = AURORA_LINEAR): Int = when {
             choice == COLOR_GOOGLE -> GOOGLE_BLUE
-            choice == COLOR_AURORA -> AURORA_PERIWINKLE
             choice == COLOR_RANDOM -> darkestOf(random)
             choice != COLOR_SYSTEM -> choice
             systemColorAvailable -> context.getColor(android.R.color.system_accent1_500)
@@ -177,8 +232,6 @@ data class BubbleSettings(
         const val GRADIENT_GOOGLE = 2
         /** Google's four logo colours as solid blocks, for the Google colour with the gradient off. */
         const val GRADIENT_GOOGLE_BLOCKS = 3
-        /** The aurora's four hues ([AURORA_LINEAR]), whatever the gradient switch says. */
-        const val GRADIENT_AURORA = 4
         /** The four colours of a palette (the rolled [randomPalette]) blending into each other... */
         const val GRADIENT_QUAD = 5
         /** ...or as four solid bands, with the gradient off (like [GRADIENT_GOOGLE_BLOCKS]). */
@@ -186,7 +239,6 @@ data class BubbleSettings(
 
         /** How to fill a button of colour [choice] with the gradient switch [enabled]. */
         fun gradientFor(choice: Int, enabled: Boolean): Int = when {
-            choice == COLOR_AURORA -> GRADIENT_AURORA
             choice == COLOR_RANDOM -> if (enabled) GRADIENT_QUAD else GRADIENT_QUAD_BLOCKS
             choice == COLOR_GOOGLE -> if (enabled) GRADIENT_GOOGLE else GRADIENT_GOOGLE_BLOCKS
             !enabled -> GRADIENT_NONE
@@ -262,15 +314,14 @@ data class BubbleSettings(
         /**
          * The soft blobs of colour in the orb's core ([BubblePainter.drawBubble]), bottom one first,
          * placed like the design's CSS radial gradients (see [Blob]):
-         * - Aurora: cyan low left, periwinkle in the middle, orchid and pink to the right;
          * - Google: blue top left, red top right, yellow bottom right, green bottom left;
-         * - Ngẫu nhiên: the four [random] colours where the aurora has its four;
+         * - Ngẫu nhiên: the four [random] colours laid out like the design's aurora (first low left,
+         *   second in the middle, third and fourth to the right);
          * - a light colour (Trắng sữa): none, the orb is all milk;
          * - any other colour, gradient on: a lighter blob left of centre melting into a deeper one
          *   lower right; gradient off: one even blob in the middle.
          */
         fun orbCore(choice: Int, fill: Int, gradientOn: Boolean, random: IntArray = AURORA_LINEAR): Array<Blob> = when {
-            choice == COLOR_AURORA -> auroraLayout(AURORA_LINEAR)
             choice == COLOR_RANDOM -> auroraLayout(random)
             choice == COLOR_GOOGLE -> arrayOf(
                 Blob(0.30f, 0.70f, GOOGLE_GREEN, 0.44f),
@@ -353,14 +404,15 @@ data class BubbleSettings(
         val LIVE_KEYS = setOf(
             KEY_STYLE, KEY_COLOR, KEY_SIDE, KEY_Y, KEY_SIZE, KEY_OPACITY, KEY_HIDE_CAPTURE, KEY_RESTORE_MS,
             KEY_RESTORE_ON_CTS_CLOSE, KEY_EDGE_HIDE, KEY_DRAG_DISMISS,
-            KEY_GRADIENT, KEY_GLASS, KEY_HALO, KEY_RANDOM_PALETTE,
+            KEY_GRADIENT, KEY_GLASS, KEY_HALO, KEY_RANDOM_PALETTE, KEY_LONG_PRESS, KEY_DESIGN,
+            KEY_TAB_DESIGN,
         )
 
         fun load(context: Context): BubbleSettings {
             val p = TriggerConfig.prefs(context)
             return BubbleSettings(
                 style = p.getInt(KEY_STYLE, DEFAULT_STYLE).takeIf { it == STYLE_EDGE || it == STYLE_CIRCLE } ?: DEFAULT_STYLE,
-                color = p.getInt(KEY_COLOR, DEFAULT_COLOR),
+                color = colorChoice(p),
                 side = p.getInt(KEY_SIDE, DEFAULT_SIDE),
                 yFraction = p.getFloat(KEY_Y, DEFAULT_Y).coerceIn(0f, 1f),
                 sizePct = p.getInt(KEY_SIZE, DEFAULT_SIZE).coerceIn(SIZE_RANGE),
@@ -375,6 +427,11 @@ data class BubbleSettings(
                 glass = p.getBoolean(KEY_GLASS, DEFAULT_GLASS),
                 halo = p.getBoolean(KEY_HALO, DEFAULT_HALO),
                 randomPalette = decodePalette(p.getString(KEY_RANDOM_PALETTE, null)) ?: AURORA_LINEAR,
+                longPress = p.getInt(KEY_LONG_PRESS, DEFAULT_LONG_PRESS)
+                    .takeIf { it == LONG_PRESS_SETTINGS || it == LONG_PRESS_GEMINI } ?: DEFAULT_LONG_PRESS,
+                design = p.getInt(KEY_DESIGN, DEFAULT_DESIGN).takeIf { d -> DESIGNS.any { it.first == d } } ?: DEFAULT_DESIGN,
+                tabDesign = p.getInt(KEY_TAB_DESIGN, DEFAULT_TAB_DESIGN)
+                    .takeIf { d -> TAB_DESIGNS.any { it.first == d } } ?: DEFAULT_TAB_DESIGN,
             )
         }
     }
@@ -406,7 +463,7 @@ object Bubble {
     }
 
     /**
-     * The user left the button on but the system killed it (force-stop, OriginOS cleanup): start it
+     * The user left the button on but the system killed it (force-stop, the phone's background cleanup): start it
      * again. Call only from a foreground context, after the latency-critical work is done.
      */
     fun restoreIfKilled(context: Context) {

@@ -86,6 +86,22 @@ class BubbleView(context: Context) : View(context) {
             invalidate()
         }
 
+    /** Round style: which design draws the bubble ([BubbleSettings.DESIGNS], "Mẫu bong bóng"). */
+    var design = BubbleSettings.DEFAULT_DESIGN
+        set(value) {
+            if (field == value) return
+            field = value
+            if (style == BubbleSettings.STYLE_CIRCLE) invalidate()
+        }
+
+    /** Edge style: which design draws the bar ([BubbleSettings.TAB_DESIGNS], "Mẫu thanh mép"). */
+    var tabDesign = BubbleSettings.DEFAULT_TAB_DESIGN
+        set(value) {
+            if (field == value) return
+            field = value
+            if (style != BubbleSettings.STYLE_CIRCLE) invalidate()
+        }
+
     /** Round style: the halo's lavender glow ("Quầng sáng"); off, only a light shadow. */
     var glow = true
         set(value) {
@@ -105,15 +121,15 @@ class BubbleView(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         if (contentHidden) return
         if (style == BubbleSettings.STYLE_CIRCLE) {
-            painter.drawBubble(canvas, width / 2f, height / 2f, diameter, fittedHalo, glow)
+            painter.drawBubble(canvas, width / 2f, height / 2f, diameter, fittedHalo, glow, design)
             return
         }
         val cy = height / 2f
         when {
-            centered -> painter.drawTab(canvas, width / 2f, cy, pillWidth, pillHeight, attachedSide = null)
+            centered -> painter.drawTab(canvas, width / 2f, cy, pillWidth, pillHeight, attachedSide = null, tabDesign)
             side == BubbleSettings.SIDE_LEFT ->
-                painter.drawTab(canvas, 0f, cy, pillWidth, pillHeight, BubbleSettings.SIDE_LEFT)
-            else -> painter.drawTab(canvas, width.toFloat(), cy, pillWidth, pillHeight, BubbleSettings.SIDE_RIGHT)
+                painter.drawTab(canvas, 0f, cy, pillWidth, pillHeight, BubbleSettings.SIDE_LEFT, tabDesign)
+            else -> painter.drawTab(canvas, width.toFloat(), cy, pillWidth, pillHeight, BubbleSettings.SIDE_RIGHT, tabDesign)
         }
     }
 }
