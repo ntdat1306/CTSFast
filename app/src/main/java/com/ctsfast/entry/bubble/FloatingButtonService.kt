@@ -740,7 +740,7 @@ class FloatingButtonService : Service() {
                 magnetScale = 1f
                 return
             }
-            t.show(dragScreen)
+            t.show(dragScreen, label = settings.showHints)
             val content = view?.contentHeight ?: 0f
             magnetScale = if (content > 0f) DismissTarget.HELD_BUTTON_FILL * t.activeDiameter / content else 1f
             // A small button grows on the target: give it room so its own window doesn't clip it. Only
@@ -911,7 +911,9 @@ class FloatingButtonService : Service() {
                 .setInterpolator(DecelerateInterpolator())
                 .setDuration(DISMISS_MS)
                 .withEndAction {
-                    Toast.makeText(this@FloatingButtonService, "Đã tắt nút nổi", Toast.LENGTH_SHORT).show()
+                    if (settings.showHints) {
+                        Toast.makeText(this@FloatingButtonService, "Đã tắt nút nổi", Toast.LENGTH_SHORT).show()
+                    }
                     turnOff()
                 }
                 .start()

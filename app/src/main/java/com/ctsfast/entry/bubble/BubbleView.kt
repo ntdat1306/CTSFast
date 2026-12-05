@@ -102,7 +102,7 @@ class BubbleView(context: Context) : View(context) {
             if (style != BubbleSettings.STYLE_CIRCLE) invalidate()
         }
 
-    /** Round style: the halo's lavender glow ("Quầng sáng"); off, only a light shadow. */
+    /** Round style: the halo in the button's colour ("Quầng sáng"); off, only a faint grey shadow. */
     var glow = true
         set(value) {
             if (field == value) return

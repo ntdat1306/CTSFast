@@ -77,6 +77,7 @@ class BubblePainter(context: Context) {
     private val matrix = Matrix()
     private val path = Path()
     private val band = Path()
+    private val cut = Path()
     private val rect = RectF()
     private val strip = RectF()
     private val radii = FloatArray(8)
@@ -164,8 +165,7 @@ class BubblePainter(context: Context) {
         // Every design stays inside the bar's touch window (EDGE_WINDOW_*: 32 x 72 dp at 100%).
         when (design) {
             BubbleSettings.TAB_LINE -> return drawLineTab(canvas, cx, cy, u, v, attachedSide)
-            BubbleSettings.TAB_FILLED -> return drawFilledTab(canvas, cx, cy, width, height, u, v, attachedSide)
-            BubbleSettings.TAB_GEM -> return drawGemTab(canvas, cx, cy, u, v, attachedSide)
+            BubbleSettings.TAB_DISH -> return drawDishTab(canvas, cx, cy, u, v, attachedSide)
         }
         tabShape(cx, cy, width, height, attachedSide)
         // The colour: a slim line down the middle of the bar, well short of its ends.
@@ -297,102 +297,85 @@ class BubblePainter(context: Context) {
     }
 
     /**
-     * "Kiểu 3 · Viên màu": the bar itself in the colour, running along its length (Google's or the
-     * "Ngẫu nhiên" colours, or the colour light to deep), glossy towards its rounded side, with a
-     * coloured shadow and the white sparkle in its middle. Trắng sữa makes a pearl bar.
+     * "Kiểu 3 · Rãnh lõm", the edge's "Đĩa lõm": a raised neumorphic bar 16 x 56 dp (at 100%) of the
+     * shell, lit at the top and shaded towards the bottom, with a slot pressed into it (its gradient
+     * the other way round, a soft shadow cast inside its top edge, light caught inside its bottom one)
+     * and a line of the colour glowing softly at the bottom of the slot.
      */
-    private fun drawFilledTab(
-        canvas: Canvas, cx: Float, cy: Float, width: Float, height: Float, u: Float, v: Float, attachedSide: Int?,
-    ) {
+    private fun drawDishTab(canvas: Canvas, cx: Float, cy: Float, u: Float, v: Float, attachedSide: Int?) {
         val clamp = Shader.TileMode.CLAMP
-        tabShape(cx, cy, width, height, attachedSide)
-        drawTabShadow(canvas, u, v, withAlpha(shadowRgb, 0x5C))
-        val t = tabTones(PEARL)
-        layer.shader = spread(0f, rect.top, 0f, rect.bottom, t)
-        layer.color = Color.BLACK
-        canvas.drawPath(path, layer)
-        val save = canvas.save()
-        canvas.clipPath(path)
-        // Gloss: light along the rounded (screen-facing) side, fading across the bar...
-        val inner = when (attachedSide) {
-            BubbleSettings.SIDE_RIGHT -> rect.left
-            BubbleSettings.SIDE_LEFT -> rect.right
-            else -> rect.left
+        val t = when {
+            !lightFill || dark || multiColour -> tones(onDarkShell = dark)
+            gradient == BubbleSettings.GRADIENT_NONE -> intArrayOf(SILVER_RING[1])
+            else -> SILVER_RING
         }
-        val outer = if (inner == rect.left) rect.right else rect.left
-        layer.shader = LinearGradient(inner, 0f, outer, 0f, intArrayOf(0x8CFFFFFF.toInt(), 0x1FFFFFFF, 0x00FFFFFF), floatArrayOf(0f, 0.45f, 1f), clamp)
-        canvas.drawRect(rect, layer)
-        // ...and a soft highlight near the top.
-        layer.shader = RadialGradient(
-            rect.centerX(), rect.top + 0.18f * rect.height(), 0.6f * rect.width(),
-            intArrayOf(0x99FFFFFF.toInt(), 0x00FFFFFF), null, clamp,
-        )
-        canvas.drawRect(rect, layer)
-        layer.shader = null
-        canvas.restoreToCount(save)
-        line.shader = null
-        line.color = if (dark) HAIRLINE_ON_DARK else HAIRLINE
-        line.strokeWidth = 0.5f * density * u.coerceAtMost(1.5f)
-        canvas.drawPath(path, line)
-        drawSparkle(canvas, rect.centerX(), cy, rect.width(), width = 0.85f, onColour = true)
-    }
+        val lit = if (dark) BubbleSettings.mix(shell, Color.WHITE, 0.1f) else Color.WHITE
+        val shade = if (dark) BubbleSettings.mix(shell, Color.BLACK, 0.3f) else BubbleSettings.mix(shell, DISH_SHADE, 0.2f)
 
-    /**
-     * "Kiểu 4 · Nửa ngọc": half of the bubble's "Viên ngọc" rising from the edge, 18 x 40 dp (at 100%),
-     * rounded into a D: a glossy sphere of the colour, lit from the top, deeper towards the edge
-     * and the bottom, with a soft highlight and the white sparkle. A whole rounded jewel while dragged.
-     */
-    private fun drawGemTab(canvas: Canvas, cx: Float, cy: Float, u: Float, v: Float, attachedSide: Int?) {
-        val clamp = Shader.TileMode.CLAMP
-        val w = 18f * u
-        val h = 40f * v
-        tabShape(cx, cy, w, h, attachedSide)
-        drawTabShadow(canvas, u, v, withAlpha(shadowRgb, 0x5C))
-        val t = tabTones(PEARL)
-        // The sphere's centre: on the screen edge (half of it is behind the edge), or the middle.
-        val sx = when (attachedSide) {
-            BubbleSettings.SIDE_RIGHT -> rect.right
-            BubbleSettings.SIDE_LEFT -> rect.left
-            else -> rect.centerX()
-        }
-        val save = canvas.save()
-        canvas.clipPath(path)
-        val toward = if (attachedSide == BubbleSettings.SIDE_LEFT) 1f else -1f
-        layer.shader = when {
-            t.size == 1 -> null
-            multiColour -> spread(rect.left, rect.top, rect.right, rect.bottom, t)
-            else -> RadialGradient(sx + toward * 0.45f * w, cy - 0.28f * h, 1.1f * h, t, floatArrayOf(0f, 0.42f, 1f), clamp)
-        }
-        layer.color = if (t.size == 1) t[0] else Color.BLACK
-        canvas.drawRect(rect, layer)
+        // The raised bar, with a light rim just inside its edge and the hairline outside it.
+        tabShape(cx, cy, 16f * u, BubbleSettings.PILL_HEIGHT_DP * v, attachedSide)
+        drawTabShadow(canvas, u, v, if (dark) 0x66000000 else withAlpha(DISH_SHADE, 0x47))
         layer.color = Color.BLACK
-        // Roundness: deeper towards the outline...
-        layer.shader = RadialGradient(
-            sx + toward * 0.25f * w, cy - 0.1f * h, 0.75f * h,
-            intArrayOf(0, 0, if (lightFill) 0x262A3060 else 0x4D10121C), floatArrayOf(0f, 0.5f, 1f), clamp,
-        )
-        canvas.drawRect(rect, layer)
-        // ...and a soft highlight at the top, towards the screen.
-        oval.set(
-            sx + toward * 0.75f * w - 0.28f * w, cy - 0.36f * h,
-            sx + toward * 0.75f * w + 0.18f * w, cy - 0.14f * h,
-        )
-        if (attachedSide == null) oval.offset(rect.centerX() - 0.1f * w - oval.centerX(), 0f)
-        layer.shader = RadialGradient(
-            oval.centerX(), oval.centerY(), 0.3f * w,
-            intArrayOf(0xCCFFFFFF.toInt(), 0x40FFFFFF, 0x00FFFFFF), floatArrayOf(0f, 0.5f, 1f), clamp,
-        )
-        canvas.drawOval(oval, layer)
+        layer.shader = LinearGradient(rect.left, rect.top, rect.right, rect.bottom, lit, shade, clamp)
+        canvas.drawPath(path, layer)
         layer.shader = null
-        canvas.restoreToCount(save)
+        val px = max(1f, u)
+        val barSave = canvas.save()
+        canvas.clipPath(path)
         line.shader = null
-        line.color = 0x66FFFFFF
-        line.strokeWidth = max(1f, u)
+        line.color = if (dark) 0x33FFFFFF else 0xE6FFFFFF.toInt()
+        line.strokeWidth = 2f * px
         canvas.drawPath(path, line)
+        canvas.restoreToCount(barSave)
         line.color = material.hairline
         line.strokeWidth = 0.5f * density * u.coerceAtMost(1.5f)
         canvas.drawPath(path, line)
-        drawSparkle(canvas, rect.centerX(), cy, w, width = 0.55f, onColour = true)
+
+        // The slot, lit the other way round.
+        val gw = 6f * u
+        val gh = 40f * v
+        val gx = rect.centerX()
+        oval.set(gx - gw / 2f, cy - gh / 2f, gx + gw / 2f, cy + gh / 2f)
+        path.reset()
+        path.addRoundRect(oval, gw / 2f, gw / 2f, Path.Direction.CW)
+        layer.shader = LinearGradient(oval.left, oval.top, oval.right, oval.bottom, shade, lit, clamp)
+        canvas.drawPath(path, layer)
+        layer.shader = null
+        val save = canvas.save()
+        canvas.clipPath(path)
+        // Its edge casts a soft shadow inside the top, and catches light inside the bottom: the slot
+        // minus itself shifted, blurred.
+        val shift = 1.2f * u
+        fun innerEdge(dy: Float, color: Int) {
+            band.reset()
+            band.addRect(oval.left - gw, oval.top - gw, oval.right + gw, oval.bottom + gw, Path.Direction.CW)
+            strip.set(oval)
+            strip.offset(dy / 2f, dy)
+            cut.reset()
+            cut.addRoundRect(strip, gw / 2f, gw / 2f, Path.Direction.CW)
+            band.op(cut, Path.Op.DIFFERENCE)
+            fill.shader = null
+            fill.color = color
+            fill.maskFilter = BlurMaskFilter(1.5f * u, BlurMaskFilter.Blur.NORMAL)
+            canvas.drawPath(band, fill)
+            fill.maskFilter = null
+        }
+        innerEdge(shift, if (dark) 0x80000000.toInt() else withAlpha(DISH_SHADE, 0x59))
+        innerEdge(-shift, if (dark) 0x14FFFFFF else 0xB3FFFFFF.toInt())
+        canvas.restoreToCount(save)
+
+        // The line of the colour at the bottom of the slot, glowing softly.
+        val lw = 2f * u
+        strip.set(gx - lw / 2f, cy - 14f * v, gx + lw / 2f, cy + 14f * v)
+        fill.shader = spread(0f, strip.top, 0f, strip.bottom, t)
+        fill.color = Color.BLACK
+        fill.alpha = if (dark) 0x99 else 0x66
+        fill.maskFilter = BlurMaskFilter(1.6f * u, BlurMaskFilter.Blur.NORMAL)
+        canvas.drawRoundRect(strip, lw / 2f, lw / 2f, fill)
+        fill.maskFilter = null
+        fill.alpha = 0xFF
+        canvas.drawRoundRect(strip, lw / 2f, lw / 2f, fill)
+        fill.shader = null
     }
 
     /** Sets corner [index] (0 top-left, 1 top-right, 2 bottom-right, 3 bottom-left) to radius [r]. */
@@ -456,12 +439,11 @@ class BubblePainter(context: Context) {
         if (fittedHalo) drawHalo(canvas, cx, cy, r, pad, glow)
 
         rect.set(cx - r, cy - r, cx + r, cy + r)
-        // The other designs stay inside the diameter, as the orb does: the window only has the
-        // halo's padding round it, and the dismiss target sizes the button by its diameter.
+        // The other designs stay inside the diameter, as the orb does: the window only has the halo's
+        // padding round it, and the dismiss target sizes the button by its diameter.
         when (design) {
-            BubbleSettings.DESIGN_LIQUID -> return drawLiquid(canvas, cx, cy, d)
             BubbleSettings.DESIGN_RING -> return drawRing(canvas, cx, cy, d)
-            BubbleSettings.DESIGN_GEM -> return drawGem(canvas, cx, cy, d)
+            BubbleSettings.DESIGN_DISH -> return drawDish(canvas, cx, cy, d)
         }
         if (!glass) {
             drawPlainBubble(canvas, cx, cy, r)
@@ -571,10 +553,27 @@ class BubblePainter(context: Context) {
     /**
      * Lavender shadow and halo round the orb, fading out at the window's edge ([pad] past the rim):
      * the design's shadow (0.2 D down, 0.5 D blur) and halo (2 D wide) squeezed into that room. Only
-     * when there is no window for the full one ([drawDesignHalo]); the shadow alone without [glow].
+     * when there is no window for the full one ([drawDesignHalo]). Without [glow] ("Quầng sáng" off):
+     * no colour at all, only a small, faint grey shadow under the button, so it still stands off a
+     * light screen without seeming to shine.
      */
     private fun drawHalo(canvas: Canvas, cx: Float, cy: Float, r: Float, pad: Float, glow: Boolean) {
         val clamp = Shader.TileMode.CLAMP
+        if (!glow) {
+            val down = pad * 0.25f
+            val reach = r + pad * 0.55f
+            val ink = if (dark) 0x000000 else NEUTRAL_SHADOW_RGB
+            val a = if (dark) 0x40 else 0x26
+            layer.shader = RadialGradient(
+                cx, cy + down, reach,
+                intArrayOf(withAlpha(ink, a), withAlpha(ink, a), withAlpha(ink, a * 2 / 5), 0),
+                floatArrayOf(0f, (r * 0.92f) / reach, (r + 0.35f * (reach - r)) / reach, 1f),
+                clamp,
+            )
+            canvas.drawCircle(cx, cy + down, reach, layer)
+            layer.shader = null
+            return
+        }
         val drop = pad * 0.3f
         val shadowR = r + pad - drop
         layer.shader = RadialGradient(
@@ -584,10 +583,6 @@ class BubblePainter(context: Context) {
             clamp,
         )
         canvas.drawCircle(cx, cy + drop, shadowR, layer)
-        if (!glow) {
-            layer.shader = null
-            return
-        }
         val lift = drop * 0.6f
         val haloR = r + pad - lift
         layer.shader = RadialGradient(
@@ -759,19 +754,11 @@ class BubblePainter(context: Context) {
         /** Drawn on the colour itself, not on the shell: a light colour gets the dark star in either theme. */
         onColour: Boolean = false,
     ) {
-        // The design's 24-unit star, drawn [width] D wide (0.4 D on the orb).
+        // The design's star, drawn [width] D wide (0.4 D on the orb).
         val u = width * d / 24f
         val ox = cx - 12f * u
         val oy = cy - 12f * u
-        fun x(v: Float) = ox + v * u
-        fun y(v: Float) = oy + v * u
-        path.reset()
-        path.moveTo(x(12f), y(1.5f))
-        path.cubicTo(x(12.9f), y(8.2f), x(15.8f), y(11.1f), x(22.5f), y(12f))
-        path.cubicTo(x(15.8f), y(12.9f), x(12.9f), y(15.8f), x(12f), y(22.5f))
-        path.cubicTo(x(11.1f), y(15.8f), x(8.2f), y(12.9f), x(1.5f), y(12f))
-        path.cubicTo(x(8.2f), y(11.1f), x(11.1f), y(8.2f), x(12f), y(1.5f))
-        path.close()
+        sparklePath(cx, cy, width * d)
         sparkle.shader = null
         if (colored && (dark || !lightFill)) {
             val base = if (dark && Color.luminance(main) < DARK_STAR_LUMINANCE) lift(main) else main or OPAQUE
@@ -789,6 +776,22 @@ class BubblePainter(context: Context) {
         }
         canvas.drawPath(path, sparkle)
         sparkle.shader = null
+    }
+
+    /** Sets [path] to the design's 24-unit four-point star with concave sides, [size] px wide, centred on ([cx], [cy]). */
+    private fun sparklePath(cx: Float, cy: Float, size: Float) {
+        val u = size / 24f
+        val ox = cx - 12f * u
+        val oy = cy - 12f * u
+        fun x(v: Float) = ox + v * u
+        fun y(v: Float) = oy + v * u
+        path.reset()
+        path.moveTo(x(12f), y(1.5f))
+        path.cubicTo(x(12.9f), y(8.2f), x(15.8f), y(11.1f), x(22.5f), y(12f))
+        path.cubicTo(x(15.8f), y(12.9f), x(12.9f), y(15.8f), x(12f), y(22.5f))
+        path.cubicTo(x(11.1f), y(15.8f), x(8.2f), y(12.9f), x(1.5f), y(12f))
+        path.cubicTo(x(8.2f), y(11.1f), x(11.1f), y(8.2f), x(12f), y(1.5f))
+        path.close()
     }
 
     // ---- Other designs ("Mẫu bong bóng") -------------------------------------------------------------
@@ -865,104 +868,7 @@ class BubblePainter(context: Context) {
     }
 
     /**
-     * "Kiểu 2 · Giọt nước", after the liquid-glass icon: a thick rim of milky glass (dark glass in the
-     * dark theme) round a light disc of the colour, in which a swirl of the deeper colours curls in
-     * from the top right, with a lighter band along its edge. Light catches the top left of the rim;
-     * a small sparkle floats on the swirl.
-     */
-    private fun drawLiquid(canvas: Canvas, cx: Float, cy: Float, d: Float) {
-        val r = d / 2f
-        val clamp = Shader.TileMode.CLAMP
-        val t = tones()
-        val single = !multiColour
-        // The light disc and the swirl: pastel versions of the colours, and the colours themselves
-        // from deep (top right) to light (bottom left) for one colour.
-        val pastel = IntArray(t.size) { BubbleSettings.mix(t[it], Color.WHITE, if (single) 0.62f else 0.5f) }
-        val swirl = if (single) t.reversedArray() else t
-        val ri = 0.8f * r
-
-        fill.shader = null
-        fill.color = shell
-        canvas.drawCircle(cx, cy, r, fill)
-        // The rim's glass takes a little of the button's colour (the halo's: blue for Google, the
-        // deepest for "Ngẫu nhiên"), most of it right round the disc.
-        val tint = BubbleSettings.mix(haloRgb or OPAQUE, Color.WHITE, 0.45f)
-        layer.shader = RadialGradient(
-            cx, cy, r,
-            intArrayOf(0, 0, withAlpha(tint, if (dark) 0x4D else 0x80), withAlpha(tint, if (dark) 0x0F else 0x1F)),
-            floatArrayOf(0f, ri / r, ri / r + 0.01f, 1f), clamp,
-        )
-        canvas.drawCircle(cx, cy, r, layer)
-
-        val save = canvas.save()
-        path.reset()
-        path.addCircle(cx, cy, ri, Path.Direction.CW)
-        canvas.clipPath(path)
-        layer.shader = spread(cx - ri, cy - ri, cx + ri, cy + ri, if (pastel.size == 1) intArrayOf(pastel[0], pastel[0]) else pastel, hard = false)
-        canvas.drawCircle(cx, cy, ri, layer)
-        // The swirl, its lighter band first (the same curve a little to the left), in units of ri.
-        fun swirlPath(dx: Float, dy: Float) {
-            fun x(v: Float) = cx + (v + dx) * ri
-            fun y(v: Float) = cy + (v + dy) * ri
-            path.reset()
-            path.moveTo(x(0.10f), y(-1.25f))
-            path.cubicTo(x(-0.55f), y(-0.95f), x(-0.78f), y(-0.30f), x(-0.30f), y(0.05f))
-            path.cubicTo(x(0.08f), y(0.33f), x(-0.08f), y(0.85f), x(-0.55f), y(1.25f))
-            path.lineTo(x(1.4f), y(1.25f))
-            path.lineTo(x(1.4f), y(-1.25f))
-            path.close()
-        }
-        val bandColors = IntArray(swirl.size) { BubbleSettings.mix(swirl[it], Color.WHITE, 0.3f) }
-        swirlPath(-0.24f, 0.05f)
-        layer.shader = spread(cx + ri, cy - ri, cx - 0.5f * ri, cy + ri, bandColors)
-        canvas.drawPath(path, layer)
-        swirlPath(0f, 0f)
-        layer.shader = spread(cx + ri, cy - ri, cx - 0.5f * ri, cy + ri, swirl)
-        canvas.drawPath(path, layer)
-        // Depth: the rim shades the disc's edge, more at the top, and a soft gloss lights its top left.
-        val shade = BubbleSettings.mix(t[t.size - 1], Color.BLACK, 0.35f)
-        layer.shader = RadialGradient(
-            cx, cy + 0.08f * ri, 1.06f * ri,
-            intArrayOf(0, 0, withAlpha(shade, 0x14), withAlpha(shade, 0x4D)),
-            floatArrayOf(0f, 0.72f, 0.88f, 1f), clamp,
-        )
-        canvas.drawCircle(cx, cy, ri, layer)
-        layer.shader = RadialGradient(
-            cx - 0.4f * ri, cy - 0.48f * ri, 0.62f * ri,
-            intArrayOf(if (dark) 0x59FFFFFF else 0xA6FFFFFF.toInt(), 0x00FFFFFF), null, clamp,
-        )
-        canvas.drawCircle(cx, cy, ri, layer)
-        layer.shader = null
-        canvas.restoreToCount(save)
-
-        // The disc's glass edge: a white line just outside it, a faint shade on it.
-        val px = max(1f, d / BubbleSettings.CIRCLE_DIAMETER_DP)
-        line.shader = null
-        line.strokeWidth = px
-        line.color = if (dark) 0x59FFFFFF else 0xE6FFFFFF.toInt()
-        canvas.drawCircle(cx, cy, ri + px / 2f, line)
-        line.color = withAlpha(shade, 0x33)
-        line.strokeWidth = 0.75f * px
-        canvas.drawCircle(cx, cy, ri - 0.4f * px, line)
-        // Light on the rim: a bright arc at the top left, a faint one at the bottom right.
-        val mid = (ri + r) / 2f
-        val rimWidth = r - ri
-        oval.set(cx - mid, cy - mid, cx + mid, cy + mid)
-        stroke.shader = null
-        stroke.strokeWidth = 0.42f * rimWidth
-        stroke.maskFilter = BlurMaskFilter(0.22f * rimWidth, BlurMaskFilter.Blur.NORMAL)
-        stroke.color = if (dark) 0x66FFFFFF else 0xF2FFFFFF.toInt()
-        canvas.drawArc(oval, 196f, 92f, false, stroke)
-        stroke.color = if (dark) 0x26FFFFFF else 0x99FFFFFF.toInt()
-        canvas.drawArc(oval, 22f, 46f, false, stroke)
-        stroke.maskFilter = null
-        drawGlassEdge(canvas, cx, cy, r, d, if (dark) 0x4DFFFFFF else 0xD9FFFFFF.toInt())
-
-        drawSparkle(canvas, cx + 0.15f * d, cy - 0.07f * d, d, width = 0.24f, onColour = true)
-    }
-
-    /**
-     * "Kiểu 3 · Vòng sáng": a ring of the colour that glows softly on the shell (milk, or dark glass
+     * "Kiểu 2 · Vòng sáng": a ring of the colour that glows softly on the shell (milk, or dark glass
      * in the dark theme), going round through Google's or the "Ngẫu nhiên" colours, or the shades of
      * one colour; the sparkle inside takes the colour, as on the plain bubble.
      */
@@ -1020,52 +926,83 @@ class BubblePainter(context: Context) {
     }
 
     /**
-     * "Kiểu 4 · Viên ngọc": the whole bubble a glossy sphere of the colour (lit from the top left,
-     * deeper towards the bottom right; Google's and the "Ngẫu nhiên" colours run across it), with a
-     * soft highlight, light caught in the bottom of its edge and the white sparkle in the middle.
-     * Trắng sữa makes a pearl. It is its own colour, so it looks the same in either theme.
+     * "Kiểu 3 · Đĩa lõm", neumorphic: a raised disc of the shell (light at the top left, shaded towards
+     * the bottom right) with a well pressed into it, its gradient the other way round and a soft shadow
+     * cast inside its top left edge, a fine ring of the colour round its floor, and one sparkle of the
+     * colour at the bottom of it (light to deep; Google's colours round it, the "Ngẫu nhiên" ones
+     * across it). Trắng sữa's sparkle is silver on the milk, pearl on the dark glass.
      */
-    private fun drawGem(canvas: Canvas, cx: Float, cy: Float, d: Float) {
+    private fun drawDish(canvas: Canvas, cx: Float, cy: Float, d: Float) {
         val r = d / 2f
         val clamp = Shader.TileMode.CLAMP
-        val t = tones()
-
-        val save = canvas.save()
-        path.reset()
-        path.addCircle(cx, cy, r, Path.Direction.CW)
-        canvas.clipPath(path)
-        layer.shader = when {
-            t.size == 1 -> null
-            multiColour -> spread(cx - r, cy - r, cx + r, cy + r, t)
-            else -> RadialGradient(cx - 0.17f * d, cy - 0.2f * d, 0.86f * d, t, floatArrayOf(0f, 0.42f, 1f), clamp)
+        val t = when {
+            !lightFill || dark || multiColour -> tones(onDarkShell = dark)
+            gradient == BubbleSettings.GRADIENT_NONE -> intArrayOf(SILVER_RING[1])
+            else -> SILVER_RING
         }
-        layer.color = if (t.size == 1) t[0] else Color.BLACK
-        canvas.drawCircle(cx, cy, r, layer)
+        // The shell lit (top left) and shaded (bottom right): neumorphism's two sides of one surface.
+        val lit = if (dark) BubbleSettings.mix(shell, Color.WHITE, 0.1f) else Color.WHITE
+        val shade = if (dark) BubbleSettings.mix(shell, Color.BLACK, 0.3f) else BubbleSettings.mix(shell, DISH_SHADE, 0.2f)
+
+        // The raised disc.
         layer.color = Color.BLACK
-        // Roundness: deeper towards the bottom right edge...
-        layer.shader = RadialGradient(
-            cx - 0.08f * d, cy - 0.1f * d, 0.64f * d,
-            intArrayOf(0, 0, if (lightFill) 0x262A3060 else 0x4D10121C), floatArrayOf(0f, 0.55f, 1f), clamp,
-        )
+        layer.shader = LinearGradient(cx - 0.5f * r, cy - 0.5f * r, cx + 0.6f * r, cy + 0.6f * r, lit, shade, clamp)
         canvas.drawCircle(cx, cy, r, layer)
-        // ...light bouncing back up into the bottom of the edge...
-        layer.shader = RadialGradient(
-            cx, cy - 0.1f * d, 0.6f * d,
-            intArrayOf(0x00FFFFFF, 0x00FFFFFF, 0x4DFFFFFF, 0x00FFFFFF), floatArrayOf(0f, 0.68f, 0.88f, 1f), clamp,
-        )
-        canvas.drawCircle(cx, cy, r, layer)
-        // ...and a soft highlight at the top left.
-        oval.set(cx - 0.3f * d, cy - 0.38f * d, cx + 0.04f * d, cy - 0.14f * d)
-        layer.shader = RadialGradient(
-            oval.centerX(), oval.centerY(), 0.17f * d,
-            intArrayOf(0xD9FFFFFF.toInt(), 0x59FFFFFF, 0x00FFFFFF), floatArrayOf(0f, 0.5f, 1f), clamp,
-        )
-        canvas.drawOval(oval, layer)
+        drawGlassEdge(canvas, cx, cy, r, d, if (dark) 0x33FFFFFF else 0xE6FFFFFF.toInt())
+
+        // The well, lit the other way round: shaded at the top left, lit at the bottom right.
+        val ri = 0.78f * r
+        layer.shader = LinearGradient(cx - 0.7f * ri, cy - 0.7f * ri, cx + 0.7f * ri, cy + 0.7f * ri, shade, lit, clamp)
+        canvas.drawCircle(cx, cy, ri, layer)
+        path.reset()
+        path.addCircle(cx, cy, ri, Path.Direction.CW)
+        val save = canvas.save()
+        canvas.clipPath(path)
+        // Its edge casts a soft shadow inside the top left, and catches light inside the bottom right:
+        // the well minus itself shifted, blurred.
+        val shift = 0.04f * d
+        fun innerEdge(dx: Float, color: Int) {
+            band.reset()
+            band.addCircle(cx, cy, ri + shift * 3f, Path.Direction.CW)
+            cut.reset()
+            cut.addCircle(cx + dx, cy + dx, ri, Path.Direction.CW)
+            band.op(cut, Path.Op.DIFFERENCE)
+            fill.shader = null
+            fill.color = color
+            fill.maskFilter = BlurMaskFilter(0.05f * d, BlurMaskFilter.Blur.NORMAL)
+            canvas.drawPath(band, fill)
+            fill.maskFilter = null
+        }
+        innerEdge(shift, if (dark) 0x66000000 else withAlpha(DISH_SHADE, 0x47))
+        innerEdge(-shift, if (dark) 0x14FFFFFF else 0xB3FFFFFF.toInt())
         layer.shader = null
         canvas.restoreToCount(save)
-        drawGlassEdge(canvas, cx, cy, r, d, 0x66FFFFFF)
 
-        drawSparkle(canvas, cx, cy, d, width = 0.34f, onColour = true)
+        // The fine ring of the colour round the floor of the well.
+        line.shader = if (t === GOOGLE_TONES) sweep(cx + SWEEP_NUDGE, cy + SWEEP_NUDGE, t) else spread(cx - ri, cy - ri, cx + ri, cy + ri, t)
+        line.color = Color.BLACK
+        line.alpha = if (dark) 0x8C else 0x73
+        line.strokeWidth = max(1f, 0.022f * d)
+        canvas.drawCircle(cx, cy, 0.82f * ri, line)
+        line.shader = null
+        line.alpha = 0xFF
+
+        // The sparkle at the bottom of the well, with a faint glow of its own colours.
+        val size = 0.3f * d
+        fill.shader = if (t === GOOGLE_TONES) {
+            sweep(cx + SWEEP_NUDGE, cy + SWEEP_NUDGE, t)
+        } else {
+            spread(cx - 0.4f * size, cy - 0.4f * size, cx + 0.4f * size, cy + 0.4f * size, t)
+        }
+        fill.color = Color.BLACK
+        sparklePath(cx, cy, size)
+        fill.alpha = if (dark) 0x80 else 0x4D
+        fill.maskFilter = BlurMaskFilter(0.035f * d, BlurMaskFilter.Blur.NORMAL)
+        canvas.drawPath(path, fill)
+        fill.maskFilter = null
+        fill.alpha = 0xFF
+        canvas.drawPath(path, fill)
+        fill.shader = null
     }
 
     /**
@@ -1111,6 +1048,8 @@ class BubblePainter(context: Context) {
         private const val SHADOW_RGB = 0x6070C8
         /** How much darker than the halo the shadow is (the design's pair differs about this much). */
         private const val SHADOW_DEEPEN = 0.25f
+        /** The plain shadow with "Quầng sáng" off, on light screens: a cool ink, no colour of the button. */
+        private const val NEUTRAL_SHADOW_RGB = 0x1A1C28
 
         private fun withAlpha(rgb: Int, alpha: Int) = (alpha shl 24) or (rgb and 0x00FFFFFF)
 
@@ -1143,6 +1082,8 @@ class BubblePainter(context: Context) {
         /** Trắng sữa in the other designs: white, then silvery lavender, light to deep. */
         private val PEARL = intArrayOf(0xFFFFFFFF.toInt(), 0xFFDCE0F2.toInt(), 0xFFAEB6DC.toInt())
         /** Trắng sữa's ring on the milk shell ("Vòng sáng", light theme), where the pearl would not show. */
+        /** "Đĩa lõm"'s shading on the light theme: a cool lavender grey, never a flat black. */
+        private const val DISH_SHADE = 0xFF8A90A8.toInt()
         private val SILVER_RING = intArrayOf(0xFFC3C9E6.toInt(), 0xFF9AA3CF.toInt(), 0xFF7C86BD.toInt())
     }
 }

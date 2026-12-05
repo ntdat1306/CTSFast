@@ -27,10 +27,12 @@ class BubbleToggleActivity : Activity() {
         when {
             Bubble.isRunning -> {
                 Bubble.stop(this)
-                Toast.makeText(this, "Đã tắt nút nổi", Toast.LENGTH_SHORT).show()
+                if (BubbleSettings.showHints(this)) Toast.makeText(this, "Đã tắt nút nổi", Toast.LENGTH_SHORT).show()
             }
             Bubble.canDrawOverlays(this) -> {
-                if (Bubble.start(this)) Toast.makeText(this, "Đã bật nút nổi", Toast.LENGTH_SHORT).show()
+                if (Bubble.start(this) && BubbleSettings.showHints(this)) {
+                    Toast.makeText(this, "Đã bật nút nổi", Toast.LENGTH_SHORT).show()
+                }
             }
             else -> {
                 // No overlay permission yet: Settings explains it and has the button to grant it.

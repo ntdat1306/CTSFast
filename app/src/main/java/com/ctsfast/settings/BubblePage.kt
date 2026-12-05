@@ -305,7 +305,7 @@ private fun BubbleLook() {
         )
 
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            // "Dạng nút", not "Kiểu": the bubble's designs below are "Kiểu 1…4".
+            // "Dạng nút", not "Kiểu": the bubble's designs below are "Kiểu 1…3".
             Overline("Dạng nút")
             Segmented(
                 listOf(BubbleSettings.STYLE_CIRCLE to "Bong bóng", BubbleSettings.STYLE_EDGE to "Thanh mép"),
@@ -362,13 +362,6 @@ private fun BubbleLook() {
                     }
                     colorChoice = it
                 }
-                Text(
-                    (if (originalDesign) "Màu nằm trong lõi; vỏ trắng sữa, hoặc kính tối khi máy ở chế độ tối." else "Màu dùng cho mẫu đang chọn.") +
-                        if (BubbleSettings.systemColorAvailable) " A = lấy theo hình nền (Material You)." else "",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Halo.colors.ink2,
-                    modifier = Modifier.padding(horizontal = 4.dp),
-                )
             }
             HaloCard {
                 SwitchRow(
@@ -404,7 +397,7 @@ private fun BubbleLook() {
                     GroupDivider()
                     SwitchRow(
                         title = "Quầng sáng",
-                        subtitle = if (haloOn) "Quầng theo màu nút toả quanh bong bóng" else "Tắt: chỉ còn bóng đổ nhẹ",
+                        subtitle = if (haloOn) "Quầng theo màu nút toả quanh bong bóng" else "Tắt: chỉ còn bóng xám nhạt dưới nút",
                         checked = haloOn,
                         onChange = {
                             haloOn = it
@@ -768,6 +761,7 @@ private fun BubbleBehaviour(refreshTick: Int, power: BubblePower) {
     var dragToDismiss by remember {
         mutableStateOf(prefs.getBoolean(BubbleSettings.KEY_DRAG_DISMISS, BubbleSettings.DEFAULT_DRAG_DISMISS))
     }
+    var showHints by remember { mutableStateOf(BubbleSettings.showHints(context)) }
     var longPress by remember {
         mutableIntStateOf(prefs.getInt(BubbleSettings.KEY_LONG_PRESS, BubbleSettings.DEFAULT_LONG_PRESS))
     }
@@ -853,6 +847,21 @@ private fun BubbleBehaviour(refreshTick: Int, power: BubblePower) {
                 onChange = {
                     dragToDismiss = it
                     prefs.edit().putBoolean(BubbleSettings.KEY_DRAG_DISMISS, it).apply()
+                },
+                padding = RowPadding,
+            )
+            GroupDivider()
+            SwitchRow(
+                title = "Hiện chữ hướng dẫn",
+                subtitle = if (showHints) {
+                    "Chữ dưới dấu X khi kéo, thông báo khi bật/tắt nút nổi"
+                } else {
+                    "Tắt: chỉ còn dấu X, không có chữ; vẫn báo khi có lỗi"
+                },
+                checked = showHints,
+                onChange = {
+                    showHints = it
+                    prefs.edit().putBoolean(BubbleSettings.KEY_SHOW_HINTS, it).apply()
                 },
                 padding = RowPadding,
             )

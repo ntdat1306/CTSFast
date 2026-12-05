@@ -37,7 +37,7 @@ import kotlin.math.roundToInt
  * full-width translucent window, such as the design's dark scrim along the bottom, made the system
  * compositor the bottleneck and the drag stutter, so the label sits on its own small dark pill
  * instead), and the fade/scale-in only changes view properties of a GPU layer drawn once, so
- * nothing is redrawn per frame.
+ * nothing is redrawn per frame. With "Hiện chữ hướng dẫn" off there is no label, only the circle.
  */
 class DismissTarget(context: Context, private val wm: WindowManager) {
     private val density = context.resources.displayMetrics.density
@@ -96,13 +96,14 @@ class DismissTarget(context: Context, private val wm: WindowManager) {
         attached = false
     }
 
-    /** Places the target for the current [screen] size and fades it in. */
-    fun show(screen: Point) {
+    /** Places the target for the current [screen] size and fades it in, with its [label] or without. */
+    fun show(screen: Point, label: Boolean = true) {
         if (!attached) return
         centerX = screen.x / 2f
         centerY = screen.y - (CENTER_FROM_BOTTOM_DP * density + navBarInset())
+        view.showLabel = label
         // At least the circle and its ring; wider and taller as the label grows with the font size.
-        params.width = maxOf((WINDOW_WIDTH_DP * density).roundToInt(), view.labelWidth())
+        params.width = maxOf((WINDOW_WIDTH_DP * density).roundToInt(), if (label) view.labelWidth() else 0)
         params.height = view.neededHeight()
         params.x = (centerX - params.width / 2f).roundToInt()
         params.y = (centerY - CIRCLE_TOP_DP * density).roundToInt()
@@ -178,6 +179,14 @@ class DismissTarget(context: Context, private val wm: WindowManager) {
                 invalidate()
             }
 
+        /** The "Kéo vào đây để tắt" / "Thả để tắt nút nổi" pill under the circle ("Hiện chữ hướng dẫn"). */
+        var showLabel = true
+            set(value) {
+                if (field == value) return
+                field = value
+                invalidate()
+            }
+
         private val circle = Paint(Paint.ANTI_ALIAS_FLAG)
         private val halo = Paint(Paint.ANTI_ALIAS_FLAG)
         private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -216,6 +225,7 @@ class DismissTarget(context: Context, private val wm: WindowManager) {
             val arm = CROSS_ARM_DP * density
             canvas.drawLine(cx - arm, cy - arm, cx + arm, cy + arm, cross)
             canvas.drawLine(cx - arm, cy + arm, cx + arm, cy - arm, cross)
+            if (!showLabel) return
 
             val label = if (m < 0.5f) IDLE_LABEL else HELD_LABEL
             val h = pillHeight()
@@ -237,10 +247,11 @@ class DismissTarget(context: Context, private val wm: WindowManager) {
             (maxOf(text.measureText(IDLE_LABEL), text.measureText(HELD_LABEL)) + 2 * PILL_PAD_DP * density + 8 * density)
                 .roundToInt()
 
-        /** Height from the window top to below the label under the grown circle, in px. */
+        /** Height from the window top to below the label (if shown) under the grown circle, in px. */
         fun neededHeight(): Int {
             val grownR = radius * (1f + MAGNET_GROW)
-            return (circleTop + grownR + LABEL_GAP_DP * density + pillHeight() + 4 * density).roundToInt()
+            val label = if (showLabel) LABEL_GAP_DP * density + pillHeight() else HALO_RING_DP * density
+            return (circleTop + grownR + label + 4 * density).roundToInt()
         }
 
         private fun withAlpha(color: Int, alpha: Int) = (color and 0x00FFFFFF) or (alpha.coerceIn(0, 255) shl 24)

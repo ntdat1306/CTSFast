@@ -59,6 +59,11 @@ data class BubbleSettings(
     val design: Int,
     /** Edge style only: how the bar is drawn, one of [TAB_DESIGNS] ("Mẫu thanh mép"). */
     val tabDesign: Int,
+    /**
+     * "Hiện chữ hướng dẫn": the labels under the drag-to-dismiss X and the "Đã bật/tắt nút nổi" toasts.
+     * Error messages show either way.
+     */
+    val showHints: Boolean,
 ) {
     /** Field-by-field equality (the data class compares [randomPalette] by reference). */
     fun sameAs(other: BubbleSettings): Boolean =
@@ -87,38 +92,39 @@ data class BubbleSettings(
 
         /** "Kiểu 1 · Quả cầu": the milky orb with colour deep inside, the sparkle on top (the original). */
         const val DESIGN_ORB = 0
-        /** "Kiểu 2 · Giọt nước": a thick glass rim round a light disc holding a swirl of deeper colour. */
-        const val DESIGN_LIQUID = 1
-        /** "Kiểu 3 · Vòng sáng": a glowing ring of the colour on the shell, a coloured sparkle inside. */
+        /**
+         * "Kiểu 2 · Vòng sáng": a glowing ring of the colour on the shell, a coloured sparkle inside.
+         * Stored as 2: 1 and 3 were designs since removed, which now load as [DEFAULT_DESIGN].
+         */
         const val DESIGN_RING = 2
-        /** "Kiểu 4 · Viên ngọc": the whole bubble a glossy sphere of the colour, the white sparkle on it. */
-        const val DESIGN_GEM = 3
+        /** "Kiểu 3 · Đĩa lõm": a neumorphic disc with a well pressed into it, one sparkle of the colour at its bottom. */
+        const val DESIGN_DISH = 4
         const val DEFAULT_DESIGN = DESIGN_ORB
         /** The designs in Settings order, with their names (shown as "Kiểu n · name"). */
         val DESIGNS: List<Pair<Int, String>> = listOf(
             DESIGN_ORB to "Quả cầu",
-            DESIGN_LIQUID to "Giọt nước",
             DESIGN_RING to "Vòng sáng",
-            DESIGN_GEM to "Viên ngọc",
+            DESIGN_DISH to "Đĩa lõm",
         )
 
         const val KEY_TAB_DESIGN = "bubble_tab_design"
+        const val KEY_SHOW_HINTS = "bubble_show_hints"
 
         /** "Kiểu 1 · Thanh kính": the frosted bar with a slim line of the colour (the original). */
         const val TAB_GLASS = 0
         /** "Kiểu 2 · Vạch sáng": no bar, only a glowing line of the colour close to the edge. */
         const val TAB_LINE = 1
-        /** "Kiểu 3 · Viên màu": the bar filled with the colour along its length, a gloss and the sparkle. */
-        const val TAB_FILLED = 2
-        /** "Kiểu 4 · Nửa ngọc": half a glossy sphere of the colour rising from the edge, the sparkle on it. */
-        const val TAB_GEM = 3
+        /**
+         * "Kiểu 3 · Rãnh lõm", the edge's "Đĩa lõm": a raised neumorphic bar with a slot pressed into it,
+         * a line of the colour at its bottom. Stored as 4: 2 and 3 were designs since removed.
+         */
+        const val TAB_DISH = 4
         const val DEFAULT_TAB_DESIGN = TAB_GLASS
         /** The edge designs in Settings order, with their names (shown as "Kiểu n · name"). */
         val TAB_DESIGNS: List<Pair<Int, String>> = listOf(
             TAB_GLASS to "Thanh kính",
             TAB_LINE to "Vạch sáng",
-            TAB_FILLED to "Viên màu",
-            TAB_GEM to "Nửa ngọc",
+            TAB_DISH to "Rãnh lõm",
         )
 
         /** Long press opens this app's Settings (the Bubble page). */
@@ -373,6 +379,7 @@ data class BubbleSettings(
         const val DEFAULT_START_ON_BOOT = true
         const val DEFAULT_EDGE_HIDE = 0
         const val DEFAULT_DRAG_DISMISS = true
+        const val DEFAULT_SHOW_HINTS = true
         const val DEFAULT_GRADIENT = false
         const val DEFAULT_GLASS = true
         const val DEFAULT_HALO = true
@@ -405,8 +412,12 @@ data class BubbleSettings(
             KEY_STYLE, KEY_COLOR, KEY_SIDE, KEY_Y, KEY_SIZE, KEY_OPACITY, KEY_HIDE_CAPTURE, KEY_RESTORE_MS,
             KEY_RESTORE_ON_CTS_CLOSE, KEY_EDGE_HIDE, KEY_DRAG_DISMISS,
             KEY_GRADIENT, KEY_GLASS, KEY_HALO, KEY_RANDOM_PALETTE, KEY_LONG_PRESS, KEY_DESIGN,
-            KEY_TAB_DESIGN,
+            KEY_TAB_DESIGN, KEY_SHOW_HINTS,
         )
+
+        /** [showHints] alone, for the toasts shown outside the running button. */
+        fun showHints(context: Context): Boolean =
+            TriggerConfig.prefs(context).getBoolean(KEY_SHOW_HINTS, DEFAULT_SHOW_HINTS)
 
         fun load(context: Context): BubbleSettings {
             val p = TriggerConfig.prefs(context)
@@ -432,6 +443,7 @@ data class BubbleSettings(
                 design = p.getInt(KEY_DESIGN, DEFAULT_DESIGN).takeIf { d -> DESIGNS.any { it.first == d } } ?: DEFAULT_DESIGN,
                 tabDesign = p.getInt(KEY_TAB_DESIGN, DEFAULT_TAB_DESIGN)
                     .takeIf { d -> TAB_DESIGNS.any { it.first == d } } ?: DEFAULT_TAB_DESIGN,
+                showHints = showHints(context),
             )
         }
     }
