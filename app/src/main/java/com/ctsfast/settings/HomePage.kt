@@ -47,6 +47,8 @@ import java.util.Locale
 
 /** What the home page shows about the system and the settings, read once per refresh (see [rememberHomeStatus]). */
 internal class HomeStatus(context: Context) {
+    val translate = com.ctsfast.translate.TranslateSettings.load(context)
+    val translateService = com.ctsfast.translate.ScreenTranslate.usesScreenCapture(context) || com.ctsfast.translate.ScreenTranslate.serviceEnabled(context)
     val assistant = SystemChecks.assistant(context)
     val google = SystemChecks.googleApp(context)
     val bubble = BubbleSettings.load(context)
@@ -105,7 +107,12 @@ private fun BubbleCard(bubble: BubbleSettings, power: BubblePower, onTestTrigger
             HaloSwitch(power.on, power::set, Modifier.semantics { contentDescription = "Bật nút nổi" })
         }
         Text(
-            "Chạm bong bóng để mở Circle to Search ở bất kỳ đâu. Kéo xuống dấu X để tắt.",
+            when (bubble.tapAction) {
+                BubbleSettings.ACTION_CTS -> "Chạm bong bóng để mở Circle to Search ở bất kỳ đâu."
+                BubbleSettings.ACTION_TRANSLATE -> "Chạm bong bóng để dịch màn hình bằng AI."
+                BubbleSettings.ACTION_GEMINI -> "Chạm bong bóng để mở Gemini."
+                else -> "Chạm bong bóng để mở cài đặt."
+            } + " Giữ: ${BubbleSettings.actionVerb(bubble.longPress)}. Kéo xuống dấu X để tắt.",
             style = MaterialTheme.typography.bodyMedium,
             color = Halo.colors.ink2,
         )
@@ -202,6 +209,14 @@ private fun HomeMenu(status: HomeStatus, onNavigate: (SettingsPage?) -> Unit) {
                     R.drawable.ic_halo_bubble, true, SettingsPage.BUBBLE.title,
                     "${colorName(bubble.color) ?: "Màu tuỳ chỉnh"} · ${bubble.sizePct}% · $look",
                 ) { onNavigate(SettingsPage.BUBBLE) },
+                MenuEntry(
+                    R.drawable.ic_halo_translate, true, SettingsPage.TRANSLATE.title,
+                    when {
+                        !status.translateService -> "Dịch màn hình bằng AI · chưa bật"
+                        !com.ctsfast.translate.TranslateSettings.configured(status.translate.provider) -> "Chưa nhập API key"
+                        else -> "${status.translate.provider.preset.label} · sang ${status.translate.target.label}"
+                    },
+                ) { onNavigate(SettingsPage.TRANSLATE) },
                 MenuEntry(
                     R.drawable.ic_halo_sparkle, true, SettingsPage.ASSISTANT.title,
                     when (assistant.isGoogle) {

@@ -762,10 +762,13 @@ private fun BubbleBehaviour(refreshTick: Int, power: BubblePower) {
         mutableStateOf(prefs.getBoolean(BubbleSettings.KEY_DRAG_DISMISS, BubbleSettings.DEFAULT_DRAG_DISMISS))
     }
     var showHints by remember { mutableStateOf(BubbleSettings.showHints(context)) }
-    var longPress by remember {
-        mutableIntStateOf(prefs.getInt(BubbleSettings.KEY_LONG_PRESS, BubbleSettings.DEFAULT_LONG_PRESS))
-    }
-    val geminiChosen = longPress == BubbleSettings.LONG_PRESS_GEMINI
+    val initial = remember { BubbleSettings.load(context) }
+    var tapAction by remember { mutableIntStateOf(initial.tapAction) }
+    var longPress by remember { mutableIntStateOf(initial.longPress) }
+    val actions = listOf(tapAction, longPress)
+    val geminiChosen = BubbleSettings.ACTION_GEMINI in actions
+    val translateChosen = BubbleSettings.ACTION_TRANSLATE in actions
+    val translateProblem = remember(refreshTick, translateChosen) { if (translateChosen) com.ctsfast.translate.ScreenTranslate.problem(context) else null }
     // Re-read on resume: the user may just have installed Gemini or changed the default assistant.
     val gemini = remember(refreshTick) { SystemChecks.gemini(context) }
 
@@ -885,27 +888,53 @@ private fun BubbleBehaviour(refreshTick: Int, power: BubblePower) {
                 })
             }
             GroupDivider()
-            Column(Modifier.padding(RowPadding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                RowText(
-                    "Giữ nút nổi",
-                    if (geminiChosen) "Mở bảng Gemini (Ask Gemini, có nút Live) như khi giữ nút nguồn" else "Mở trang cài đặt này",
-                )
-                Segmented(
-                    listOf(BubbleSettings.LONG_PRESS_SETTINGS to "Cài đặt", BubbleSettings.LONG_PRESS_GEMINI to "Gemini"),
-                    selected = longPress,
-                ) {
-                    longPress = it
-                    prefs.edit().putInt(BubbleSettings.KEY_LONG_PRESS, it).apply()
+            ActionChoice("Chạm nút nổi", tapAction) {
+                tapAction = it
+                prefs.edit().putInt(BubbleSettings.KEY_TAP_ACTION, it).apply()
+            }
+            GroupDivider()
+            ActionChoice("Giữ nút nổi", longPress) {
+                longPress = it
+                prefs.edit().putInt(BubbleSettings.KEY_LONG_PRESS, it).apply()
+            }
+            // The translation only speaks up when something stops it, with the way to fix it.
+            val translateBlocked = translateChosen && translateProblem != null
+            if (geminiChosen || translateBlocked) {
+                GroupDivider()
+                Column(Modifier.padding(RowPadding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (geminiChosen) GeminiReadiness(gemini)
+                    if (translateBlocked) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            StatusChip(translateProblem!!, Tone.WARNING, Modifier.weight(1f, fill = false))
+                            SmallTonalButton("Sửa") { context.startActivity(SettingsActivity.intent(context, SettingsPage.TRANSLATE)) }
+                        }
+                    }
                 }
-                if (geminiChosen) GeminiReadiness(gemini)
             }
             GroupDivider()
             RowText(
                 "Thao tác",
-                "Chạm: mở CTS · Giữ: ${if (geminiChosen) "Gemini" else "cài đặt"} · Kéo: di chuyển",
+                "Chạm: ${BubbleSettings.actionVerb(tapAction)} · Giữ: ${BubbleSettings.actionVerb(longPress)} · Kéo: di chuyển",
                 Modifier.padding(RowPadding),
             )
         }
+    }
+}
+
+/** A gesture of the button ([title]) and the action it does: the four choices, and what the chosen one does. */
+@Composable
+private fun ActionChoice(title: String, selected: Int, onSelect: (Int) -> Unit) {
+    Column(Modifier.padding(RowPadding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        RowText(
+            title,
+            when (selected) {
+                BubbleSettings.ACTION_CTS -> "Mở Circle to Search"
+                BubbleSettings.ACTION_TRANSLATE -> "Dịch chữ trên màn hình bằng AI, hiện bản dịch ngay tại chỗ"
+                BubbleSettings.ACTION_GEMINI -> "Mở bảng Gemini (Ask Gemini, có nút Live) như khi giữ nút nguồn"
+                else -> "Mở trang cài đặt này"
+            },
+        )
+        Segmented(BubbleSettings.ACTIONS, selected = selected, onSelect = onSelect)
     }
 }
 

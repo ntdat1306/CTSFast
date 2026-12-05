@@ -50,6 +50,35 @@ object QsTiles {
         }
     }
 
+    /** The same for the "Dịch màn hình" tile. */
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    fun requestAddTranslateTile(context: Context, onResult: (String) -> Unit) {
+        val sbm = context.getSystemService(StatusBarManager::class.java) ?: return onResult(TRANSLATE_MANUAL_HINT)
+        try {
+            sbm.requestAddTileService(
+                ComponentName(context, com.ctsfast.translate.TranslateTileService::class.java),
+                context.getString(R.string.translate_tile_label),
+                Icon.createWithResource(context, R.drawable.ic_translate_tile),
+                context.mainExecutor,
+            ) { result ->
+                onResult(
+                    when (result) {
+                        StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED -> "Đã thêm ô \"Dịch màn hình\" vào Trung tâm điều khiển"
+                        StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED -> "Ô \"Dịch màn hình\" đã có trong Trung tâm điều khiển"
+                        StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED -> "Chưa thêm ô"
+                        else -> TRANSLATE_MANUAL_HINT
+                    }
+                )
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "requestAddTileService (translate) failed", e)
+            onResult(TRANSLATE_MANUAL_HINT)
+        }
+    }
+
+    private const val TRANSLATE_MANUAL_HINT =
+        "Máy không hỗ trợ thêm tự động. Hãy mở Trung tâm điều khiển → bút chỉnh sửa → tìm ô \"Dịch màn hình\""
+
     private const val MANUAL_HINT =
         "Máy không hỗ trợ thêm tự động. Hãy mở Trung tâm điều khiển → bút chỉnh sửa → tìm ô \"Nút nổi CTS\""
 }

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Eye struck through (hide), Halo stroke style, 24 x 24. Tinted by the Settings UI. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M2.5,12c2.2,-4.2 5.5,-6.5 9.5,-6.5s7.3,2.3 9.5,6.5c-2.2,4.2 -5.5,6.5 -9.5,6.5s-7.3,-2.3 -9.5,-6.5zM12,9a3,3 0,1 1,0 6a3,3 0,1 1,0 -6zM4,4l16,16"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

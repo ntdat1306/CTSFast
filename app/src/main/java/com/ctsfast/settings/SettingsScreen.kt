@@ -47,6 +47,7 @@ import kotlin.math.roundToInt
 /** Sub-pages reachable from the home list. `null` page = home. */
 enum class SettingsPage(val title: String) {
     BUBBLE("Bong bóng"),
+    TRANSLATE("Dịch AI"),
     ASSISTANT("Trợ lý & Google app"),
     TRIGGER("Khi gọi CTS"),
     ACCESSIBILITY("Trợ năng & chạy nền"),
@@ -95,6 +96,7 @@ fun SettingsScreen(
                 when (page) {
                     null -> homePage(home!!, power, onTestTrigger, onNavigate)
                     SettingsPage.BUBBLE -> bubblePage(refreshTick, power)
+                    SettingsPage.TRANSLATE -> translatePage(refreshTick)
                     SettingsPage.ASSISTANT -> assistantPage(refreshTick)
                     SettingsPage.TRIGGER -> triggerPage()
                     SettingsPage.ACCESSIBILITY -> accessibilityPage(refreshTick)

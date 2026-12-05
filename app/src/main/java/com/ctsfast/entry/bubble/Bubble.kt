@@ -53,7 +53,9 @@ data class BubbleSettings(
     val halo: Boolean,
     /** The four colours of [COLOR_RANDOM] ("Ngẫu nhiên"), rolled by [rollPalette] and kept until the next roll. */
     val randomPalette: IntArray,
-    /** What a long press of the button does: [LONG_PRESS_SETTINGS] or [LONG_PRESS_GEMINI]. */
+    /** What a tap on the button does: one of the ACTION_* ([ACTIONS]). */
+    val tapAction: Int,
+    /** What a long press of the button does: one of the ACTION_* ([ACTIONS]). */
     val longPress: Int,
     /** Round style only: how the bubble is drawn, one of [DESIGNS] ("Mẫu bong bóng"). */
     val design: Int,
@@ -88,6 +90,7 @@ data class BubbleSettings(
         const val KEY_HALO = "bubble_halo"
         const val KEY_RANDOM_PALETTE = "bubble_random_palette"
         const val KEY_LONG_PRESS = "bubble_long_press"
+        const val KEY_TAP_ACTION = "bubble_tap_action"
         const val KEY_DESIGN = "bubble_design"
 
         /** "Kiểu 1 · Quả cầu": the milky orb with colour deep inside, the sparkle on top (the original). */
@@ -127,11 +130,35 @@ data class BubbleSettings(
             TAB_DISH to "Rãnh lõm",
         )
 
-        /** Long press opens this app's Settings (the Bubble page). */
-        const val LONG_PRESS_SETTINGS = 0
-        /** Long press opens the Gemini panel ("Ask Gemini"), as a long press of the power key does. */
-        const val LONG_PRESS_GEMINI = 1
-        const val DEFAULT_LONG_PRESS = LONG_PRESS_SETTINGS
+        // What a tap or a long press does. Long presses were stored as 0..2 before taps had a choice:
+        // the values stay, so saved choices keep their meaning.
+        /** Opens this app's Settings (the Bubble page). */
+        const val ACTION_SETTINGS = 0
+        /** Opens the Gemini panel ("Ask Gemini"), as a long press of the power key does. */
+        const val ACTION_GEMINI = 1
+        /** Translates the screen with AI ("Dịch AI"). */
+        const val ACTION_TRANSLATE = 2
+        /** Opens Circle to Search (hiding the button from its screenshot first, if set). */
+        const val ACTION_CTS = 3
+        const val DEFAULT_TAP_ACTION = ACTION_CTS
+        const val DEFAULT_LONG_PRESS = ACTION_SETTINGS
+        /** The actions in Settings order, with their short names. */
+        val ACTIONS: List<Pair<Int, String>> = listOf(
+            ACTION_CTS to "CTS",
+            ACTION_TRANSLATE to "Dịch AI",
+            ACTION_GEMINI to "Gemini",
+            ACTION_SETTINGS to "Cài đặt",
+        )
+
+        /** What [action] does, in a few words, for summaries ("Chạm: mở CTS"). */
+        fun actionVerb(action: Int): String = when (action) {
+            ACTION_CTS -> "mở CTS"
+            ACTION_TRANSLATE -> "dịch màn hình"
+            ACTION_GEMINI -> "Gemini"
+            else -> "cài đặt"
+        }
+
+        private fun validAction(value: Int, default: Int) = if (ACTIONS.any { it.first == value }) value else default
 
         const val STYLE_EDGE = 0
         const val STYLE_CIRCLE = 1
@@ -411,7 +438,7 @@ data class BubbleSettings(
         val LIVE_KEYS = setOf(
             KEY_STYLE, KEY_COLOR, KEY_SIDE, KEY_Y, KEY_SIZE, KEY_OPACITY, KEY_HIDE_CAPTURE, KEY_RESTORE_MS,
             KEY_RESTORE_ON_CTS_CLOSE, KEY_EDGE_HIDE, KEY_DRAG_DISMISS,
-            KEY_GRADIENT, KEY_GLASS, KEY_HALO, KEY_RANDOM_PALETTE, KEY_LONG_PRESS, KEY_DESIGN,
+            KEY_GRADIENT, KEY_GLASS, KEY_HALO, KEY_RANDOM_PALETTE, KEY_LONG_PRESS, KEY_TAP_ACTION, KEY_DESIGN,
             KEY_TAB_DESIGN, KEY_SHOW_HINTS,
         )
 
@@ -438,8 +465,8 @@ data class BubbleSettings(
                 glass = p.getBoolean(KEY_GLASS, DEFAULT_GLASS),
                 halo = p.getBoolean(KEY_HALO, DEFAULT_HALO),
                 randomPalette = decodePalette(p.getString(KEY_RANDOM_PALETTE, null)) ?: AURORA_LINEAR,
-                longPress = p.getInt(KEY_LONG_PRESS, DEFAULT_LONG_PRESS)
-                    .takeIf { it == LONG_PRESS_SETTINGS || it == LONG_PRESS_GEMINI } ?: DEFAULT_LONG_PRESS,
+                tapAction = validAction(p.getInt(KEY_TAP_ACTION, DEFAULT_TAP_ACTION), DEFAULT_TAP_ACTION),
+                longPress = validAction(p.getInt(KEY_LONG_PRESS, DEFAULT_LONG_PRESS), DEFAULT_LONG_PRESS),
                 design = p.getInt(KEY_DESIGN, DEFAULT_DESIGN).takeIf { d -> DESIGNS.any { it.first == d } } ?: DEFAULT_DESIGN,
                 tabDesign = p.getInt(KEY_TAB_DESIGN, DEFAULT_TAB_DESIGN)
                     .takeIf { d -> TAB_DESIGNS.any { it.first == d } } ?: DEFAULT_TAB_DESIGN,
