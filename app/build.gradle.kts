@@ -21,8 +21,8 @@ android {
         applicationId = "com.ctsfast"
         minSdk = 28
         targetSdk = 35
-        versionCode = 27
-        versionName = "1.26"
+        versionCode = 28
+        versionName = "1.27"
     }
 
     signingConfigs {
@@ -45,9 +45,6 @@ android {
                 "proguard-rules.pro"
             )
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
-            // The bundled Chinese text recognition brings native code of about 11 MB per CPU type:
-            // the release ships the one of today's phones (debug keeps them all, for x86 emulators).
-            ndk { abiFilters += "arm64-v8a" }
         }
     }
 

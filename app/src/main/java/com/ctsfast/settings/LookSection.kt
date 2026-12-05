@@ -25,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
@@ -79,32 +80,33 @@ internal fun LookSection() {
             )
             LookPreview(style)
 
-            Text(if (frameOnly) "Màu vùng chọn" else "Màu bản dịch", style = MaterialTheme.typography.bodyLarge, color = Halo.colors.ink)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ChoiceChip(if (frameOnly) "Mặc định" else "Theo màn hình", !style.custom) { save(style.copy(custom = false)) }
-                OverlayStyle.PRESETS.forEach { p ->
-                    PresetChip(p, selected = style.custom && style.box == p.box && (frameOnly || style.text == p.text)) {
-                        save(style.copy(custom = true, box = p.box, text = p.text))
-                    }
-                }
+            // "Tự chọn màu" stays chosen while its swatches are used, even on a ready-made pair's colour.
+            var own by remember { mutableStateOf(colourChoice(style, frameOnly) == CHOICE_OWN) }
+            ColourSelect(style, frameOnly, own) { new, pickedOwn ->
+                own = pickedOwn
+                save(new)
             }
-            if (style.custom) {
+            if (style.custom && own) {
                 Text(if (frameOnly) "Tự chọn màu" else "Màu nền", style = MaterialTheme.typography.bodyMedium, color = Halo.colors.ink2)
                 SwatchRow(style.box) { save(style.copy(box = it)) }
                 if (!frameOnly) {
                     Text("Màu chữ", style = MaterialTheme.typography.bodyMedium, color = Halo.colors.ink2)
                     SwatchRow(style.text) { save(style.copy(text = it)) }
-                    SliderRow(
-                        label = "Độ đậm của nền",
-                        valueText = "${style.opacity}%",
-                        value = style.opacity.toFloat(),
-                        range = OverlayStyle.MIN_OPACITY..100,
-                        step = 5f,
-                        onChange = { style = style.copy(opacity = it.toInt()) },
-                        onDone = { save(style) },
-                    )
                 }
-            } else {
+            }
+            // A covering box's opacity, for a ready-made pair as for one's own colours.
+            if (style.custom && !frameOnly) {
+                SliderRow(
+                    label = "Độ đậm của nền",
+                    valueText = "${style.opacity}%",
+                    value = style.opacity.toFloat(),
+                    range = OverlayStyle.MIN_OPACITY..100,
+                    step = 5f,
+                    onChange = { style = style.copy(opacity = it.toInt()) },
+                    onDone = { save(style) },
+                )
+            }
+            if (!style.custom) {
                 Hint(
                     if (frameOnly) {
                         "Khung theo màu chủ đạo của app. Chọn một màu nổi bật nếu khung khó thấy trên trang bạn hay đọc."
@@ -168,26 +170,97 @@ private fun LookPreview(style: OverlayStyle) {
     }
 }
 
-/** A ready-made pair, shown as it would look: "Aa" in its colours, and its name. */
+private const val CHOICE_DEFAULT = "default"
+private const val CHOICE_OWN = "own"
+
+/** Which entry of [ColourSelect] [style] is: the default, a ready-made one (by name), or the user's own colours. */
+private fun colourChoice(style: OverlayStyle, frameOnly: Boolean, own: Boolean = false): String {
+    if (!style.custom) return CHOICE_DEFAULT
+    if (own) return CHOICE_OWN
+    // A choice only shows its box colour: a preset is matched on it alone.
+    return OverlayStyle.PRESETS.firstOrNull { it.box == style.box && (frameOnly || it.text == style.text) }?.name ?: CHOICE_OWN
+}
+
+/**
+ * The colours as one select: the default, each ready-made pair and "Tự chọn màu" (the swatches
+ * then show under it). Each entry shows its colours as they would look.
+ */
 @Composable
-private fun PresetChip(p: OverlayStyle.Preset, selected: Boolean, onClick: () -> Unit) {
-    val ring = if (selected) Halo.colors.accent else Halo.colors.line
-    Row(
-        Modifier
-            .clip(RoundedCornerShape(20.dp))
-            .border(if (selected) 2.dp else 1.dp, ring, RoundedCornerShape(20.dp))
-            .clickable(onClick = onClick)
-            .semantics { role = Role.RadioButton; this.selected = selected }
-            .padding(start = 6.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Box(
-            Modifier.size(28.dp).clip(CircleShape).background(Color(p.box)).border(1.dp, Color(0x22000000), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) { Text("Aa", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(p.text)) }
-        Text(p.name, style = MaterialTheme.typography.labelLarge, color = Halo.colors.ink)
+private fun ColourSelect(style: OverlayStyle, frameOnly: Boolean, own: Boolean, onChange: (OverlayStyle, Boolean) -> Unit) {
+    val c = Halo.colors
+    val defaultLeading: @Composable () -> Unit = if (frameOnly) {
+        { ColourDot(c.accent, null) }
+    } else {
+        { ColourDot(Color(0xFFF4F1EA), Color(0xFF2B2B2B)) }
     }
+    val options = buildList {
+        add(
+            SelectOption(
+                CHOICE_DEFAULT,
+                if (frameOnly) "Mặc định" else "Theo màn hình",
+                detail = if (frameOnly) "Màu chủ đạo của app" else "Lấy màu ngay trên trang, để bản dịch hoà vào",
+                leading = defaultLeading,
+            ),
+        )
+        OverlayStyle.PRESETS.forEach { p ->
+            add(
+                SelectOption(
+                    p.name,
+                    // A frame has no text: "Đen chữ vàng" is just black there.
+                    if (frameOnly) p.name.substringBefore(" chữ") else p.name,
+                    leading = { ColourDot(Color(p.box), if (frameOnly) null else Color(p.text)) },
+                ),
+            )
+        }
+        add(
+            SelectOption(
+                CHOICE_OWN,
+                "Tự chọn màu",
+                detail = if (frameOnly) "Chọn màu khung trong bảng màu" else "Chọn màu nền, màu chữ và độ đậm",
+                leading = if (style.custom && own) {
+                    { ColourDot(Color(style.box or 0xFF000000.toInt()), if (frameOnly) null else Color(style.text)) }
+                } else {
+                    { RainbowDot() }
+                },
+            ),
+        )
+    }
+    HaloSelect(
+        label = if (frameOnly) "Màu vùng chọn" else "Màu bản dịch",
+        options = options,
+        selected = colourChoice(style, frameOnly, own),
+        sheetTitle = if (frameOnly) "Chọn màu vùng chọn" else "Chọn màu bản dịch",
+    ) { choice ->
+        when (choice) {
+            CHOICE_DEFAULT -> onChange(style.copy(custom = false), false)
+            // Starts from the colours in use; the swatches show under the select.
+            CHOICE_OWN -> onChange(style.copy(custom = true), true)
+            else -> OverlayStyle.PRESETS.first { it.name == choice }.let { p -> onChange(style.copy(custom = true, box = p.box, text = p.text), false) }
+        }
+    }
+}
+
+/** A colour as a round swatch, with "Aa" in [text] when there is a text colour. */
+@Composable
+private fun ColourDot(box: Color, text: Color?) {
+    Box(
+        Modifier.size(30.dp).clip(CircleShape).background(box).border(1.dp, Color(0x22000000), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (text != null) Text("Aa", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = text)
+    }
+}
+
+/** "Any colour": a colour wheel. */
+@Composable
+private fun RainbowDot() {
+    val wheel = Brush.sweepGradient(
+        listOf(
+            Color(0xFFE53935), Color(0xFFFF9F1C), Color(0xFFFFE14D), Color(0xFF1E8E3E),
+            Color(0xFF00A3C4), Color(0xFF2F45D1), Color(0xFF8E44E0), Color(0xFFE53935),
+        ),
+    )
+    Box(Modifier.size(30.dp).clip(CircleShape).background(wheel).border(1.dp, Color(0x22000000), CircleShape))
 }
 
 /** One colour to pick from [OverlayStyle.SWATCHES]. */

@@ -12,7 +12,6 @@ import android.content.SharedPreferences
 data class TranslateSettings(
     val provider: ProviderConfig,
     val target: Language,
-    val source: Int,
     val ocrScript: Int,
 ) {
     companion object {
@@ -22,9 +21,7 @@ data class TranslateSettings(
         private const val KEY_TARGET_CUSTOM = "target_custom"
         /** [KEY_TARGET] value for a language (or a request) the user typed: [KEY_TARGET_CUSTOM]. */
         const val TARGET_CUSTOM = "custom"
-        private const val KEY_SOURCE = "source"
         private const val KEY_OCR_SCRIPT = "ocr_script"
-        private const val KEY_CAPTURE = "capture"
         private const val KEY_DISPLAY = "display"
         private const val KEY_STYLE_CUSTOM = "style_custom"
         private const val KEY_BOX_COLOR = "box_color"
@@ -34,22 +31,10 @@ data class TranslateSettings(
         private const val KEY_CUSTOM_BODY = "custom_body"
         private const val KEY_CUSTOM_PATH = "custom_path"
 
-        /** Read the screen's text from the apps, or recognise it in a screenshot when there is little. */
-        const val SOURCE_AUTO = 0
-        /** Only the apps' own text (accessibility): exact, any language, but not text inside images. */
-        const val SOURCE_TEXT = 1
-        /** Only text recognition on a screenshot (Android 11+): sees images and games too. */
-        const val SOURCE_OCR = 2
-
-        /** The screen comes from the translation accessibility service (its text and screenshot). */
-        const val CAPTURE_ACCESSIBILITY = 0
-        /** The screen comes from the screen capture permission, asked once per session: no accessibility. */
-        const val CAPTURE_SCREEN = 1
-
         const val SCRIPT_LATIN = 0
         const val SCRIPT_CHINESE = 1
         // 2 and 3 were Japanese and Korean, since removed: a saved one loads as SCRIPT_AUTO.
-        /** Latin, plus Chinese when the screen holds Chinese characters (see [ScreenReader.scriptsFor]). */
+        /** Both Latin and Chinese. */
         const val SCRIPT_AUTO = 4
 
         fun prefs(context: Context): SharedPreferences {
@@ -64,7 +49,6 @@ data class TranslateSettings(
             return TranslateSettings(
                 provider = providerConfig(p, Providers.byId(p.getString(KEY_PROVIDER, null))),
                 target = target(p),
-                source = p.getInt(KEY_SOURCE, SOURCE_AUTO).coerceIn(SOURCE_AUTO, SOURCE_OCR),
                 ocrScript = p.getInt(KEY_OCR_SCRIPT, SCRIPT_AUTO).takeIf { it == SCRIPT_LATIN || it == SCRIPT_CHINESE || it == SCRIPT_AUTO } ?: SCRIPT_AUTO,
             )
         }
@@ -104,13 +88,7 @@ data class TranslateSettings(
             }
             return Languages.byCode(code)
         }
-        fun setSource(context: Context, value: Int) = prefs(context).edit().putInt(KEY_SOURCE, value).apply()
         fun setOcrScript(context: Context, value: Int) = prefs(context).edit().putInt(KEY_OCR_SCRIPT, value).apply()
-
-        /** Where the screen comes from: [CAPTURE_ACCESSIBILITY] or [CAPTURE_SCREEN]. */
-        fun capture(context: Context): Int =
-            prefs(context).getInt(KEY_CAPTURE, CAPTURE_ACCESSIBILITY).coerceIn(CAPTURE_ACCESSIBILITY, CAPTURE_SCREEN)
-        fun setCapture(context: Context, value: Int) = prefs(context).edit().putInt(KEY_CAPTURE, value).apply()
 
         /** How the translation shows: see [OverlayStyle]. */
         fun overlayStyle(context: Context): OverlayStyle {
@@ -149,6 +127,9 @@ data class OverlayStyle(
     /** The box's opacity in percent ([MIN_OPACITY]..100). */
     val opacity: Int = 100,
 ) {
+    /** Nothing is translated until the user chooses: "Tự chọn" and "Khoanh vùng". */
+    val choosing: Boolean get() = display == DISPLAY_SELECT || display == DISPLAY_REGION
+
     /** [box] with [opacity] applied. */
     val boxWithAlpha: Int get() = (box and 0x00FFFFFF) or ((opacity * 255 / 100) shl 24)
 

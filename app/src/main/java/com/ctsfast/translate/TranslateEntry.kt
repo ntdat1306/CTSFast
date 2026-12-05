@@ -20,46 +20,29 @@ import com.ctsfast.settings.SettingsPage
 
 /** Starting a screen translation from anywhere: checks what it needs, or says what is missing. */
 object ScreenTranslate {
-    /** The user has switched the translation's accessibility service on. */
-    fun serviceEnabled(context: Context): Boolean {
-        val enabled = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
-        val me = ComponentName(context, TranslateService::class.java)
-        return enabled.split(':').any { ComponentName.unflattenFromString(it) == me }
-    }
-
-    /** The screen comes from the screen capture permission rather than the accessibility service. */
-    fun usesScreenCapture(context: Context): Boolean =
-        TranslateSettings.capture(context) == TranslateSettings.CAPTURE_SCREEN
-
     /**
-     * What still stops a translation, or null when it can run. With the screen capture, the
-     * permission itself is asked at the first translation of a session, so it is not a problem here;
-     * the overlay needs "display over other apps".
+     * What still stops a translation, or null when it can run. The screen capture permission itself
+     * is asked at the first translation of a session, so it is not a problem here; the overlay needs
+     * "display over other apps".
      */
     fun problem(context: Context): String? = when {
-        usesScreenCapture(context) && !Settings.canDrawOverlays(context) -> "Cần quyền \"Hiển thị trên ứng dụng khác\""
-        !usesScreenCapture(context) && TranslateService.instance == null -> "Cần bật dịch vụ trợ năng \"CTS Fast · Dịch màn hình\""
+        !Settings.canDrawOverlays(context) -> "Cần quyền \"Hiển thị trên ứng dụng khác\""
         !TranslateSettings.configured(TranslateSettings.load(context).provider) -> "Chưa cấu hình API cho dịch AI"
         else -> null
     }
 
     /**
-     * Translates the screen now ([fromShade]: after pulling the notification shade up). If something
-     * is missing, a toast says what and Settings opens on the "Dịch AI" page.
+     * Translates the screen now. If something is missing, a toast says what and Settings opens on
+     * the "Dịch AI" page.
      */
-    fun start(context: Context, fromShade: Boolean = false) {
+    fun start(context: Context) {
         val problem = problem(context)
-        if (problem == null && usesScreenCapture(context)) {
-            startCapture(context)
-            return
-        }
-        val service = TranslateService.instance
-        if (problem != null || service == null) {
-            Toast.makeText(context, "${problem ?: "Chưa sẵn sàng"}. Xem Cài đặt → Dịch AI.", Toast.LENGTH_LONG).show()
+        if (problem != null) {
+            Toast.makeText(context, "$problem. Xem Cài đặt → Dịch AI.", Toast.LENGTH_LONG).show()
             runCatching { context.startActivity(SettingsActivity.intent(context, SettingsPage.TRANSLATE)) }
             return
         }
-        if (fromShade) service.runFromShade() else service.run()
+        startCapture(context)
     }
 
     /** Translates with the running capture session, or asks for one first (it then translates). */
@@ -108,13 +91,7 @@ class TranslateTileService : TileService() {
     @SuppressLint("StartActivityAndCollapseDeprecated")
     override fun onClick() {
         super.onClick()
-        val service = TranslateService.instance
-        // Android 12+: the service pulls the shade up and translates, nothing else opens.
-        if (service != null && !ScreenTranslate.usesScreenCapture(this) && ScreenTranslate.problem(this) == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            service.runFromShade()
-            return
-        }
-        // Otherwise through an activity, which collapses the shade (and shows what is missing, if anything).
+        // Through an activity, which collapses the shade (and shows what is missing, if anything).
         val intent = Intent(this, TranslateActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startActivityAndCollapse(PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE))

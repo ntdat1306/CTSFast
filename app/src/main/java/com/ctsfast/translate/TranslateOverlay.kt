@@ -33,6 +33,7 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
@@ -49,8 +50,8 @@ import kotlin.math.roundToInt
  * screenshot), in the text's own colour, shrunk to fit. Under it, a bar to hold for the original,
  * list every translation, copy them all or close.
  *
- * One full-screen accessibility overlay window (no overlay permission needed, above every app and
- * the floating button). It takes focus, so Back closes it, and it closes itself when focus goes
+ * One full-screen app overlay window (the "display over other apps" permission, above the app
+ * in use). It takes focus, so Back closes it, and it closes itself when focus goes
  * elsewhere (Home, the notification shade, the screen turning off), so it never sits stale over
  * another app. Tapping a box shows its original; tapping anywhere else closes.
  *
@@ -61,7 +62,7 @@ import kotlin.math.roundToInt
  */
 class TranslateOverlay(
     private val context: Context,
-    private val windowType: Int = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+    private val windowType: Int = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
     private val onClosed: () -> Unit,
 ) {
     private val wm = context.getSystemService(WindowManager::class.java)
@@ -79,16 +80,24 @@ class TranslateOverlay(
     private val statusActions = LinearLayout(context)
     private val bar = LinearLayout(context)
     private val barCaption = TextView(context)
+    /** The bar folded away: only [barToggle] shows, in a corner, until it is tapped. */
+    private var barCollapsed = false
+    /** The folded bar: a small round button that brings it back. */
+    private val barToggle = ImageView(context)
+
+    /** Whether the bar is folded; set before anything shows to start folded (a mode switched to). */
+    var barFolded: Boolean
+        get() = barCollapsed
+        set(value) {
+            barCollapsed = value
+        }
     private var panel: View? = null
     /** The card showing a chosen piece's translation. */
     private var card: View? = null
-    private var originalButton: TextView? = null
-    /** "Bản gốc" tapped: the originals stay on until it is tapped again. */
-    private var originalPinned = false
     private var caption = ""
     private var style = OverlayStyle()
     /** "Chọn để dịch": the words found, nothing translated until the user picks some. */
-    private val choosing: Boolean get() = style.display == OverlayStyle.DISPLAY_SELECT || style.display == OverlayStyle.DISPLAY_REGION
+    private val choosing: Boolean get() = style.choosing
     /** "Khoanh vùng": choices are regions drawn on the screen, not runs of text. */
     private val regions: Boolean get() = style.display == OverlayStyle.DISPLAY_REGION
     private var words: List<ScreenReader.Word> = emptyList()
@@ -96,15 +105,18 @@ class TranslateOverlay(
     private var wordLines: List<RectF> = emptyList()
     /** The "Dịch · Sao chép" bubble by a choice. */
     private var tooltip: View? = null
-    private var listButton: View? = null
-    private var copyButton: View? = null
-    private var selectAllButton: View? = null
 
     /**
      * Set by the translator in "Chọn để dịch": translates the sentences given (one translation
      * each, null where none came), the callback on the main thread.
      */
     var onTranslateText: ((List<String>, (Result<List<String?>>) -> Unit) -> Unit)? = null
+
+    /** The user picked another way to show the translation in the bar ([OverlayStyle.display]). */
+    var onSwitchMode: ((Int) -> Unit)? = null
+
+    /** The bar's mode switch: each way to show the translation and its tab. */
+    private val modeTabs = ArrayList<Pair<Int, TextView>>()
     private var attached = false
     private var hadFocus = false
     private var items: List<Item> = emptyList()
@@ -145,7 +157,7 @@ class TranslateOverlay(
     }
 
     /** The overlay's own controls on screen (bars, status, card): left out when frames are compared. */
-    fun controlRects(): List<Rect> = listOfNotNull(bar, status, card, tooltip).filter { it.isShown && it.width > 0 }.map { v ->
+    fun controlRects(): List<Rect> = listOfNotNull(bar, barToggle, status, card, tooltip).filter { it.isShown && it.width > 0 }.map { v ->
         val at = IntArray(2)
         v.getLocationOnScreen(at)
         Rect(at[0], at[1], at[0] + v.width, at[1] + v.height)
@@ -158,7 +170,7 @@ class TranslateOverlay(
         attach()
         blocksView.pending = blocks
         blocksView.startPulse()
-        bar.visibility = View.GONE
+        hideBar()
         setStatus(label, spinner = true)
     }
 
@@ -171,6 +183,7 @@ class TranslateOverlay(
     /** The result: [translations] in the order of [blocks]; a null one leaves its text as it is. */
     fun showResult(blocks: List<ScreenBlock>, translations: List<String?>, screenshot: Bitmap?, caption: String, style: OverlayStyle = OverlayStyle()) {
         this.style = style
+        updateModeTabs()
         attach()
         blocksView.stopPulse()
         blocksView.pending = emptyList()
@@ -186,14 +199,7 @@ class TranslateOverlay(
         status.visibility = View.GONE
         this.caption = caption
         barCaption.text = caption
-        bar.visibility = View.VISIBLE
-        bar.alpha = 0f
-        bar.translationY = 24 * density
-        bar.animate().alpha(1f).translationY(0f).setDuration(220).setInterpolator(DecelerateInterpolator()).start()
-        originalButton?.visibility = View.VISIBLE
-        listButton?.visibility = View.VISIBLE
-        copyButton?.visibility = View.VISIBLE
-        selectAllButton?.visibility = View.GONE
+        revealBar()
         if (items.isEmpty()) setStatus("Không có chữ nào cần dịch", spinner = false)
     }
 
@@ -203,6 +209,7 @@ class TranslateOverlay(
      */
     fun showSelect(found: List<ScreenReader.Word>, caption: String, style: OverlayStyle) {
         this.style = style
+        updateModeTabs()
         attach()
         blocksView.stopPulse()
         blocksView.pending = emptyList()
@@ -213,14 +220,7 @@ class TranslateOverlay(
         blocksView.clearSelection()
         this.caption = caption
         barCaption.text = caption
-        originalButton?.visibility = View.GONE
-        listButton?.visibility = View.GONE
-        copyButton?.visibility = View.GONE
-        selectAllButton?.visibility = if (found.isEmpty() || regions) View.GONE else View.VISIBLE
-        bar.visibility = View.VISIBLE
-        bar.alpha = 0f
-        bar.translationY = 24 * density
-        bar.animate().alpha(1f).translationY(0f).setDuration(220).setInterpolator(DecelerateInterpolator()).start()
+        revealBar()
         if (found.isEmpty()) {
             setStatus("Không tìm thấy chữ nào trên màn hình", spinner = false)
         } else {
@@ -354,7 +354,7 @@ class TranslateOverlay(
                 // exactly those lines, in order.
                 val lines = field.text.toString().lines().map { it.trim() }.filter { it.isNotEmpty() }
                 if (lines.isEmpty()) return@pillButton
-                closeReview(field)
+                closeReview(field, restoreTooltip = false)
                 setStatus("Đang dịch…", spinner = true)
                 translateChoice(null, lines, bounds)
             },
@@ -370,6 +370,8 @@ class TranslateOverlay(
         )
         panel = sheet
         status.visibility = View.GONE
+        // Modal: nothing else on screen acts while it is open (the bar comes back on closing).
+        hideBar()
     }
 
     /**
@@ -409,9 +411,10 @@ class TranslateOverlay(
     /** The lines that will be translated: the non-empty ones. */
     private fun reviewPieces(text: CharSequence?): Int = text?.lines()?.count { it.isNotBlank() } ?: 0
 
-    private fun closeReview(field: View) {
+    /** Closes the review sheet; cancelled ([restoreTooltip]), the choice's bubble comes back. */
+    private fun closeReview(field: View, restoreTooltip: Boolean = true) {
         context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(field.windowToken, 0)
-        hideList()
+        hideList(restoreTooltip)
     }
 
     /**
@@ -458,6 +461,8 @@ class TranslateOverlay(
             showCard(item, pairs)
         }.onFailure { e ->
             setStatus((e as? TranslateException)?.userMessage ?: e.message ?: "Không dịch được", spinner = false, error = true)
+            // The choice is still there: its bubble comes back, to try again.
+            if (blocksView.hasSelection()) showTooltip()
         }
     }
 
@@ -466,7 +471,7 @@ class TranslateOverlay(
         attach()
         blocksView.stopPulse()
         blocksView.pending = emptyList()
-        bar.visibility = View.GONE
+        hideBar()
         setStatus(message, spinner = false, error = true)
         statusActions.removeAllViews()
         if (onSettings != null) statusActions.addView(pillButton("Mở cấu hình", accent = true) { close(); onSettings() })
@@ -558,7 +563,7 @@ class TranslateOverlay(
 
     @SuppressLint("ClickableViewAccessibility")
     private fun buildBar() {
-        // A caption line (provider, time, language) over a row of buttons.
+        // The mode switch over one row: the caption (provider, time, language), fold, ✕.
         bar.orientation = LinearLayout.VERTICAL
         bar.gravity = Gravity.CENTER_HORIZONTAL
         bar.background = rounded(c.surface, 24 * density)
@@ -570,61 +575,22 @@ class TranslateOverlay(
         barCaption.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
         barCaption.maxLines = 1
         barCaption.ellipsize = TextUtils.TruncateAt.END
-        barCaption.gravity = Gravity.CENTER
-        bar.addView(barCaption, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) })
-        val buttons = LinearLayout(context).apply {
+        barCaption.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        bar.addView(buildModeSwitch(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)).apply { bottomMargin = dp(8) })
+        // One row under it: the caption, then the fold button and ✕ side by side.
+        val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
+            gravity = Gravity.CENTER_VERTICAL
         }
-        bar.addView(buttons, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        // "Bản gốc": a tap switches to the originals (and back), holding peeks at the other side
-        // only while the finger is down.
-        val original = pillButton("Bản gốc") {}
-        original.contentDescription = "Xem chữ gốc. Chạm để bật hoặc tắt, giữ để xem nhanh"
-        var downAt = 0L
-        original.setOnTouchListener { v, e ->
-            when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    downAt = e.eventTime
-                    v.isPressed = true
-                    blocksView.allOriginal = !originalPinned
-                }
-                MotionEvent.ACTION_UP -> {
-                    v.isPressed = false
-                    if (e.eventTime - downAt < HOLD_MS) {
-                        originalPinned = !originalPinned
-                        v.performClick()
-                    }
-                    blocksView.allOriginal = originalPinned
-                    styleOriginalButton()
-                }
-                MotionEvent.ACTION_CANCEL -> {
-                    v.isPressed = false
-                    blocksView.allOriginal = originalPinned
-                }
-            }
-            true
+        row.addView(barCaption, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(10); marginEnd = dp(8) })
+        // Both as drawn icons, centred in their circles (a "✕" character sat low, by the font).
+        val fold = roundIconButton(R.drawable.ic_halo_chevron, rotation = 90f, description = "Thu gọn thanh công cụ") {
+            barCollapsed = true
+            revealBar()
         }
-        originalButton = original
-        styleOriginalButton()
-        // The text buttons share the width (cut short with "…" on a narrow screen); ✕ keeps its size.
-        val list = pillButton("Danh sách") { showList() }
-        val copyAll = pillButton("Sao chép") { copy(items.joinToString("\n") { it.translation }) }
-        val selectAll = pillButton("Chọn tất cả") {
-            blocksView.selectAll()
-            showTooltip()
-        }
-        selectAll.visibility = View.GONE
-        listButton = list
-        copyButton = copyAll
-        selectAllButton = selectAll
-        listOf(original, list, copyAll, selectAll).forEach {
-            it.maxLines = 1
-            it.ellipsize = TextUtils.TruncateAt.END
-            it.setPadding(dp(8), 0, dp(8), 0)
-            buttons.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40), 1f).apply { marginStart = dp(3); marginEnd = dp(3) })
-        }
-        buttons.addView(pillButton("✕", round = true) { close() }, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginStart = dp(3); marginEnd = dp(3) })
+        row.addView(fold, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(6) })
+        row.addView(roundIconButton(R.drawable.ic_halo_close, description = "Đóng bản dịch") { close() }, LinearLayout.LayoutParams(dp(40), dp(40)))
+        bar.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(
             bar,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply {
@@ -633,36 +599,200 @@ class TranslateOverlay(
                 bottomMargin = navBarHeight() + dp(14)
             },
         )
-    }
-
-    /** "Bản gốc" with its eye, or, while the originals are pinned, "Bản dịch" in the accent colour. */
-    private fun styleOriginalButton() {
-        val button = originalButton ?: return
-        val pinned = originalPinned
-        val ink = if (pinned) c.onAccent else c.ink
-        button.setTextColor(ink)
-        button.background = pressable(if (pinned) c.accent else c.surface2, 20 * density)
-        val icon = context.getDrawable(if (pinned) R.drawable.ic_halo_eye_off else R.drawable.ic_halo_eye)?.mutate()?.apply {
-            setTint(ink)
-            setBounds(0, 0, dp(18), dp(18))
-        }
-        // The eye inside the text, so icon and label stay centred together.
-        // A narrow screen (under 380 dp) gets the short labels: the eye says the rest.
-        val narrow = context.resources.displayMetrics.widthPixels / density < NARROW_DP
-        val label = when {
-            narrow && pinned -> "Dịch"
-            narrow -> "Gốc"
-            pinned -> "Bản dịch"
-            else -> "Bản gốc"
-        }
-        button.text = android.text.SpannableString("\u00A0 $label").apply {
-            if (icon != null) {
-                val align = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) android.text.style.DynamicDrawableSpan.ALIGN_CENTER else android.text.style.DynamicDrawableSpan.ALIGN_BASELINE
-                setSpan(android.text.style.ImageSpan(icon, align), 0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        barToggle.apply {
+            setImageDrawable(context.getDrawable(R.drawable.ic_halo_chevron)?.mutate()?.apply { setTint(c.ink) })
+            rotation = -90f
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            background = pressable(c.surface, 24 * density)
+            elevation = 10 * density
+            contentDescription = "Hiện thanh công cụ. Kéo để dời chỗ"
+            visibility = View.GONE
+            isClickable = true
+            // A tap unfolds the bar; a drag moves the button where it is out of the way.
+            setOnClickListener {
+                barCollapsed = false
+                revealBar()
+            }
+            setOnTouchListener(ToggleDrag())
+            // Where it was dragged to last (for every translation until the app restarts).
+            translationX = toggleOffsetX
+            translationY = toggleOffsetY
+            addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                keepToggleOnScreen()
+                // The Back swipe at the screen's edges must not take the drag.
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) v.systemGestureExclusionRects = listOf(Rect(0, 0, v.width, v.height))
             }
         }
-        barCaption.text = if (pinned) "Đang xem chữ gốc · chạm $label để quay lại" else caption
+        root.addView(
+            barToggle,
+            FrameLayout.LayoutParams(dp(48), dp(48), Gravity.BOTTOM or Gravity.END).apply {
+                rightMargin = dp(16)
+                bottomMargin = navBarHeight() + dp(14)
+            },
+        )
     }
+
+    /** Drags the folded bar's button with the finger; a touch that does not move is a tap. */
+    private inner class ToggleDrag : View.OnTouchListener {
+        private var downX = 0f
+        private var downY = 0f
+        private var startTx = 0f
+        private var startTy = 0f
+        private var dragging = false
+
+        @SuppressLint("ClickableViewAccessibility")
+        override fun onTouch(v: View, e: MotionEvent): Boolean {
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = e.rawX
+                    downY = e.rawY
+                    startTx = v.translationX
+                    startTy = v.translationY
+                    dragging = false
+                    v.isPressed = true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = e.rawX - downX
+                    val dy = e.rawY - downY
+                    if (!dragging && kotlin.math.hypot(dx, dy) > ViewConfiguration.get(context).scaledTouchSlop) {
+                        dragging = true
+                        v.isPressed = false
+                    }
+                    if (dragging) {
+                        v.translationX = startTx + dx
+                        v.translationY = startTy + dy
+                        keepToggleOnScreen()
+                    }
+                }
+                MotionEvent.ACTION_UP -> {
+                    v.isPressed = false
+                    if (dragging) {
+                        // Where the finger left it (the last move may not have come through).
+                        v.translationX = startTx + e.rawX - downX
+                        v.translationY = startTy + e.rawY - downY
+                        keepToggleOnScreen()
+                        toggleOffsetX = v.translationX
+                        toggleOffsetY = v.translationY
+                        visualVersion++
+                    } else {
+                        v.performClick()
+                    }
+                }
+                MotionEvent.ACTION_CANCEL -> v.isPressed = false
+            }
+            return true
+        }
+    }
+
+    /** The folded bar's button stays whole on screen, clear of the status and navigation bars. */
+    private fun keepToggleOnScreen() {
+        val v = barToggle
+        if (root.width == 0 || v.width == 0) return
+        // Its place without any drag, from its layout: the bottom-right corner.
+        val homeLeft = v.left.toFloat()
+        val homeTop = v.top.toFloat()
+        val margin = dp(8).toFloat()
+        val minTop = statusBarHeight() + margin
+        val maxTop = root.height - navBarHeight() - v.height - margin
+        v.translationX = v.translationX.coerceIn(margin - homeLeft, root.width - v.width - margin - homeLeft)
+        v.translationY = v.translationY.coerceIn(minTop - homeTop, maxTop - homeTop)
+    }
+
+    /**
+     * The bar where a translation or a choice is shown: whole, sliding in ([animate]), or folded
+     * into its small button in the corner when the user folded it (it stays folded until they
+     * unfold it, through this translation and the modes switched to from it: see [barFolded]).
+     */
+    private fun revealBar(animate: Boolean = true) {
+        visualVersion++
+        if (barCollapsed) {
+            bar.animate().cancel()
+            bar.visibility = View.GONE
+            barToggle.visibility = View.VISIBLE
+            return
+        }
+        barToggle.visibility = View.GONE
+        bar.visibility = View.VISIBLE
+        if (animate) {
+            bar.alpha = 0f
+            bar.translationY = 24 * density
+            bar.animate().alpha(1f).translationY(0f).setDuration(220).setInterpolator(DecelerateInterpolator()).start()
+        } else {
+            bar.alpha = 1f
+            bar.translationY = 0f
+        }
+    }
+
+    /** No bar and no folded button (loading, an error, the list open). */
+    private fun hideBar() {
+        bar.visibility = View.GONE
+        barToggle.visibility = View.GONE
+    }
+
+    /**
+     * The three ways to show the translation side by side, as in Settings: a tap on another one
+     * switches to it right here (see [onSwitchMode]), and it stays the choice for next time.
+     */
+    private fun buildModeSwitch(): View {
+        val track = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = rounded(c.surface2, 18 * density)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            // The selected tab is raised: its shadow falls past its edges, into the padding.
+            clipChildren = false
+            clipToPadding = false
+        }
+        modeTabs.clear()
+        for ((mode, label) in listOf(
+            OverlayStyle.DISPLAY_COVER to "Ghi đè",
+            OverlayStyle.DISPLAY_SELECT to "Tự chọn",
+            OverlayStyle.DISPLAY_REGION to "Khoanh vùng",
+        )) {
+            val tab = TextView(context).apply {
+                text = label
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                gravity = Gravity.CENTER
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                isClickable = true
+                setOnClickListener { if (mode != style.display) onSwitchMode?.invoke(mode) }
+            }
+            modeTabs += mode to tab
+            track.addView(tab, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+        }
+        updateModeTabs()
+        return track
+    }
+
+    /** The tab of the mode in use stands out, like a segmented control's. */
+    private fun updateModeTabs() {
+        for ((mode, tab) in modeTabs) {
+            val on = mode == style.display
+            tab.typeface = if (on) fontBold else font
+            tab.setTextColor(if (on) c.ink else c.ink2)
+            tab.background = if (on) rounded(c.surface, 15 * density) else pressable(Color.TRANSPARENT, 15 * density)
+            // A light lift, as the Settings' segmented control: a small, soft shadow.
+            tab.elevation = if (on) 1f * density else 0f
+            tab.outlineSpotShadowColor = 0x40000000
+            tab.outlineAmbientShadowColor = 0x26000000
+            tab.isSelected = on
+            tab.contentDescription = if (on) "${tab.text}, đang dùng" else "Chuyển sang ${tab.text}"
+        }
+    }
+
+    /** A round 40 dp button holding one of the Halo stroke icons (20 dp), [rotation] turned. */
+    private fun roundIconButton(icon: Int, rotation: Float = 0f, description: String, onClick: () -> Unit): ImageView =
+        ImageView(context).apply {
+            setImageDrawable(context.getDrawable(icon)?.mutate()?.apply { setTint(c.ink) })
+            this.rotation = rotation
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            background = pressable(c.surface2, 20 * density)
+            contentDescription = description
+            isClickable = true
+            setOnClickListener { onClick() }
+        }
 
     private fun pillButton(text: String, accent: Boolean = false, round: Boolean = false, onClick: () -> Unit): TextView =
         TextView(context).apply {
@@ -784,86 +914,15 @@ class TranslateOverlay(
         if (restoreTooltip && choosing && blocksView.hasSelection()) showTooltip()
     }
 
-    // ---- List panel ------------------------------------------------------------------------------
+    // ---- Panel -----------------------------------------------------------------------------------
 
-    /** Every translation under its original, in a sheet: for reading at ease and copying. */
-    private fun showList() {
-        hideCard(restoreTooltip = false)
-        visualVersion++
-        panel?.let { root.removeView(it) }
-        val sheet = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            background = GradientDrawable().apply {
-                setColor(c.surface)
-                cornerRadii = floatArrayOf(24 * density, 24 * density, 24 * density, 24 * density, 0f, 0f, 0f, 0f)
-            }
-            elevation = 12 * density
-            isClickable = true
-        }
-        val header = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(20), dp(16), dp(12), dp(8))
-        }
-        header.addView(
-            TextView(context).apply {
-                text = "Bản dịch · ${items.size}"
-                typeface = fontBold
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-                setTextColor(c.ink)
-            },
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
-        )
-        header.addView(pillButton("Sao chép tất cả") { copy(items.joinToString("\n") { it.translation }) })
-        header.addView(pillButton("✕", round = true) { hideList() })
-        sheet.addView(header)
-        val list = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), 0, dp(20), navBarHeight() + dp(16))
-        }
-        items.forEachIndexed { i, item ->
-            list.addView(
-                TextView(context).apply {
-                    text = item.translation
-                    typeface = font
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-                    setTextColor(c.ink)
-                    setTextIsSelectable(true)
-                    setPadding(0, dp(12), 0, dp(2))
-                },
-            )
-            list.addView(
-                TextView(context).apply {
-                    text = item.block.text
-                    typeface = font
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                    setTextColor(c.ink2)
-                    setPadding(0, 0, 0, dp(12))
-                },
-            )
-            if (i < items.lastIndex) list.addView(View(context).apply { setBackgroundColor(c.line) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, max(1, dp(1) / 2)))
-        }
-        val scroll = ScrollView(context).apply { addView(list) }
-        sheet.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        val maxHeight = (context.resources.displayMetrics.heightPixels * 0.66f).roundToInt()
-        val holder = object : FrameLayout(context) {
-            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-                super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST))
-            }
-        }
-        holder.addView(sheet)
-        root.addView(holder, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
-        holder.translationY = maxHeight.toFloat()
-        holder.animate().translationY(0f).setDuration(240).setInterpolator(DecelerateInterpolator()).start()
-        bar.visibility = View.GONE
-        panel = holder
-    }
-
-    private fun hideList() {
+    /** Closes the review sheet; a choice still on screen gets its bubble back ([restoreTooltip]). */
+    private fun hideList(restoreTooltip: Boolean = true) {
         visualVersion++
         panel?.let { root.removeView(it) }
         panel = null
-        bar.visibility = View.VISIBLE
+        revealBar(animate = false)
+        if (restoreTooltip && choosing && card == null && blocksView.hasSelection()) showTooltip()
     }
 
     private fun copy(text: String) {
@@ -940,6 +999,9 @@ class TranslateOverlay(
 
         @SuppressLint("ClickableViewAccessibility")
         override fun onTouchEvent(event: MotionEvent): Boolean {
+            // The review sheet ("Xem & sửa") is open: a touch beside it does nothing (the choice
+            // under it stays); only its own buttons or Back close it.
+            if (panel != null) return true
             if (choosing) {
                 chooseTouch(event)
                 return true
@@ -1166,10 +1228,11 @@ class TranslateOverlay(
                         if (hasSelection()) showTooltip()
                         return
                     }
-                    // A tap off the text: drops the choice, or closes when there is none.
+                    // A tap off the choice drops it; the mode stays on (only ✕ or Back closes it),
+                    // ready for the next one.
                     if (!moved && (rectMode || offText)) {
                         clearSelection()
-                        if (!hadChoice) close()
+                        if (!hadChoice) setStatus(if (regions) "Kéo để khoanh vùng cần dịch" else "Kéo qua chữ để chọn đoạn cần dịch", spinner = false)
                         return
                     }
                     if (rectMode && selectedWords().isEmpty()) {
@@ -1359,7 +1422,7 @@ class TranslateOverlay(
                 // Recognised lines also own the gap above and below their letters, which a line of
                 // text needs: that much room is there, rather than a reason to shrink the text.
                 val height = max(item.box.height() - 2 * pad, if (lines > 0) lines * size * 1.3f else 0f)
-                val align = if (item.block.centered) Layout.Alignment.ALIGN_CENTER else Layout.Alignment.ALIGN_NORMAL
+                val align = Layout.Alignment.ALIGN_NORMAL
                 var layout = makeLayout(item.translation, size, width, align)
                 while (layout.height > height && size > minSize) {
                     size = max(minSize, size - max(0.5f * density, size * 0.07f))
@@ -1413,6 +1476,14 @@ class TranslateOverlay(
             return true
         }
 
+        /** Which page of items the bar shows (three per page, as phones do). */
+        private var page = 0
+
+        /**
+         * Android's own text toolbar, as phones show it: one row of up to three items as plain
+         * words; an arrow on the right pages on to the next ones, an arrow on the left back. Over
+         * the selection, centred on it, kept on screen.
+         */
         private fun show() {
             bar?.let { root.removeView(it) }
             val items = (0 until menu.size()).map { menu.getItem(it) }.filter { it.isVisible && !it.title.isNullOrBlank() }
@@ -1420,34 +1491,79 @@ class TranslateOverlay(
                 bar = null
                 return
             }
-            val row = LinearLayout(context).apply {
+            val pages = (items.size + MAX_TOOLBAR_ITEMS - 1) / MAX_TOOLBAR_ITEMS
+            page = page.coerceIn(0, pages - 1)
+            val shown = items.drop(page * MAX_TOOLBAR_ITEMS).take(MAX_TOOLBAR_ITEMS)
+            val box = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
-                background = rounded(c.surface, 22 * density)
-                elevation = 14 * density
-                setPadding(dp(2), dp(4), dp(8), dp(4))
+                gravity = Gravity.CENTER_VERTICAL
+                background = rounded(c.surface, 10 * density)
+                // Above the review sheet (12 dp): a lower view would be drawn under it.
+                elevation = 16 * density
+                clipToOutline = true
             }
-            for (item in items) {
-                row.addView(pillButton(item.title.toString()) { callback.onActionItemClicked(this, item) })
+            if (page > 0) {
+                box.addView(toolbarArrow(next = false) { page--; show() }, LinearLayout.LayoutParams(dp(44), dp(44)))
+            }
+            for (item in shown) {
+                box.addView(toolbarButton(item.title.toString()) { callback.onActionItemClicked(this, item) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)))
+            }
+            if (page < pages - 1) {
+                box.addView(toolbarArrow(next = true) { page++; show() }, LinearLayout.LayoutParams(dp(44), dp(44)))
             }
             // Over the selection, in screen coordinates, kept on screen.
             val content = Rect(0, 0, target.width, target.height)
             (callback as? android.view.ActionMode.Callback2)?.onGetContentRect(this, target, content)
             val at = IntArray(2)
             target.getLocationOnScreen(at)
-            row.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+            box.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
             val screenW = root.width.takeIf { it > 0 } ?: context.resources.displayMetrics.widthPixels
-            val left = (at[0] + content.centerX() - row.measuredWidth / 2).coerceIn(dp(8), max(dp(8), screenW - row.measuredWidth - dp(8)))
-            val above = at[1] + content.top - row.measuredHeight - dp(10)
-            val top = if (above > statusBarHeight()) above else at[1] + content.bottom + dp(36)
+            val left = (at[0] + content.centerX() - box.measuredWidth / 2).coerceIn(dp(8), max(dp(8), screenW - box.measuredWidth - dp(8)))
+            val above = at[1] + content.top - box.measuredHeight - dp(8)
+            val top = if (above > statusBarHeight()) above else at[1] + content.bottom + dp(32)
             root.addView(
-                row,
+                box,
                 FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).apply {
                     leftMargin = left
                     topMargin = top
                 },
             )
-            bar = row
+            bar = box
         }
+
+        /**
+         * A word of the toolbar: plain text, a ripple when pressed. In the system's
+         * font, as the phone's own toolbar: the app's font leaves room above for Vietnamese
+         * accents, which sits words without them visibly low in a bar this thin.
+         */
+        private fun toolbarButton(text: String, onClick: () -> Unit) =
+            TextView(context).apply {
+                this.text = text
+                typeface = Typeface.DEFAULT
+                includeFontPadding = false
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setTextColor(c.ink)
+                maxLines = 1
+                gravity = Gravity.CENTER
+                setPadding(dp(14), 0, dp(14), 0)
+                background = pressable(Color.TRANSPARENT, 0f)
+                contentDescription = text
+                isClickable = true
+                setOnClickListener { onClick() }
+            }
+
+        /** The toolbar's arrow to the next page of items ([next]) or back: a drawn chevron, centred. */
+        private fun toolbarArrow(next: Boolean, onClick: () -> Unit) =
+            ImageView(context).apply {
+                setImageDrawable(context.getDrawable(R.drawable.ic_halo_chevron)?.mutate()?.apply { setTint(c.ink) })
+                rotation = if (next) 0f else 180f
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                setPadding(dp(12), dp(12), dp(12), dp(12))
+                background = pressable(Color.TRANSPARENT, 0f)
+                contentDescription = if (next) "Thêm lựa chọn" else "Quay lại"
+                isClickable = true
+                setOnClickListener { onClick() }
+            }
 
         override fun invalidate() {
             callback.onPrepareActionMode(this, menu)
@@ -1588,14 +1704,16 @@ class TranslateOverlay(
     )
 
     private companion object {
+        /** Where the user dragged the folded bar's button, from its corner (px), for the next ones too. */
+        var toggleOffsetX = 0f
+        var toggleOffsetY = 0f
+
         const val BOX_RADIUS = 4f
         const val BOX_PAD = 2f
         /** A box widened for its translation stops this far from the screen's edge. */
         const val EDGE_MARGIN = 6f
         const val MIN_TEXT_SP = 8.5f
         const val MAX_TEXT_SP = 30f
-        /** "Bản gốc" held at least this long is a peek, shorter is a tap that switches. */
-        const val HOLD_MS = 350L
         /** "Khoanh vùng": the smallest region its corners can be dragged to (dp). */
         const val MIN_REGION_DP = 28f
         const val EDGE_LEFT = 1
@@ -1604,12 +1722,12 @@ class TranslateOverlay(
         const val EDGE_BOTTOM = 8
         /** "Tự chọn": the text handles (their round part's radius, dp) and which one is held. */
         const val HANDLE_DP = 11f
+        /** Items the text toolbar shows before its arrow, as phones do. */
+        const val MAX_TOOLBAR_ITEMS = 3
         /** Width of the edge strip kept from the Back swipe beside chosen lines. */
         const val EDGE_KEEP_DP = 32f
         const val HANDLE_START = 101
         const val HANDLE_END = 102
-        /** Narrower than this (dp), the bar's buttons use their short labels. */
-        const val NARROW_DP = 380f
         /** How long the "Tự chọn" / "Khoanh vùng" hint stays. */
         const val HINT_MS = 2600L
 

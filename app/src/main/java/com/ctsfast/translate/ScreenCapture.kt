@@ -33,7 +33,7 @@ import com.ctsfast.R
 import com.ctsfast.trigger.TAG
 
 /**
- * The screen translation without the accessibility service: it holds a screen capture session
+ * Where the screen translation gets the screen: it holds a screen capture session
  * (MediaProjection) the user allowed once ([ProjectionConsentActivity]), kept until they stop it
  * (from its notification, from the system's screen sharing chip) or turn the floating button off.
  *
@@ -141,8 +141,6 @@ class ScreenCaptureService : Service(), CaptureSource {
     }
 
     fun run() = translator.run()
-
-    override fun readWindows(screen: Rect): List<ScreenBlock>? = null
 
     /** One frame of the screen: the paused display gets a surface until a frame arrives. */
     override fun screenshot(onDone: (Bitmap?) -> Unit) {

@@ -11,8 +11,5 @@
     <string name="bubble_tile_label">Nút nổi CTS</string>
     <string name="shortcut_bubble_short">Bật/tắt nút nổi</string>
     <string name="shortcut_bubble_long">Bật/tắt nút nổi CTS</string>
-    <string name="translate_a11y_label">CTS Fast · Dịch màn hình</string>
-    <string name="translate_a11y_description">Dịch chữ trên màn hình bằng AI khi bạn yêu cầu (giữ nút nổi hoặc chạm ô \"Dịch màn hình\"). Chỉ khi đó dịch vụ mới đọc chữ của các app và chụp màn hình, rồi gửi chữ tới nhà cung cấp AI bạn đã cấu hình. Ô mật khẩu luôn được bỏ qua. Dịch vụ không theo dõi sự kiện nào.</string>
-    <string name="translate_a11y_summary">Dịch chữ trên màn hình bằng AI</string>
     <string name="translate_tile_label">Dịch màn hình</string>
 </resources>

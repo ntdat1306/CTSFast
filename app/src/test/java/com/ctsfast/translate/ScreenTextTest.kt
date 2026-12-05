@@ -23,21 +23,6 @@ class ScreenTextTest {
     }
 
     @Test
-    fun appTextIsOnlyKeptWhereRecognitionReadIt() {
-        val tooltip = "You can now easily add tabs to groups here"
-        assertTrue(ScreenReader.textSeen("You can now easily add tabs to groups here", tooltip))
-        // Labels of icons under it were never drawn as text.
-        assertFalse(ScreenReader.textSeen("Menu", tooltip))
-        assertFalse(ScreenReader.textSeen("Search", tooltip))
-        assertFalse(ScreenReader.textSeen("wikipedia-wordmark-en-25", tooltip))
-        // Recognition slips and spacing are forgiven.
-        assertTrue(ScreenReader.textSeen("Gmail", "Gmai1"))
-        assertTrue(ScreenReader.textSeen("Network & internet", "Network &internet Mobile, Wi-Fi"))
-        assertTrue(ScreenReader.textSeen("この記事には複数の問題があります。", "この記事には複数の問題があります 詳細"))
-        assertFalse(ScreenReader.textSeen("言語", "この記事には複数の問題があります"))
-    }
-
-    @Test
     fun untranslatableText() {
         assertTrue(ScreenReader.untranslatable("en.wikipedia.org/wiki/Android"))
         assertTrue(ScreenReader.untranslatable("https://example.com"))

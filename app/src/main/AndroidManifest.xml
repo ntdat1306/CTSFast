@@ -87,21 +87,6 @@
                 android:resource="@xml/accessibility_service" />
         </service>
 
-        <!-- Screen translation with AI: its own accessibility service, so screen reading is granted
-             only by those who use it (the trigger service above reads nothing). -->
-        <service
-            android:name=".translate.TranslateService"
-            android:exported="false"
-            android:label="@string/translate_a11y_label"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/translate_accessibility_service" />
-        </service>
-
         <activity
             android:name=".translate.TranslateActivity"
             android:excludeFromRecents="true"
@@ -110,7 +95,7 @@
             android:taskAffinity=""
             android:theme="@android:style/Theme.NoDisplay" />
 
-        <!-- Screen translation with the screen capture permission instead of accessibility. -->
+        <!-- Screen translation with AI: the screen comes from a screen capture session the user allows. -->
         <service
             android:name=".translate.ScreenCaptureService"
             android:exported="false"

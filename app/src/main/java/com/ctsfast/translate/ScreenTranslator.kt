@@ -18,11 +18,7 @@ import com.ctsfast.trigger.TAG
 import java.util.Locale
 import java.util.concurrent.Executors
 
-/**
- * Where a screen translation gets the screen from: the translation accessibility service
- * (screenshot and the apps' own text, overlay above everything) or the screen capture permission
- * (screenshot only, overlay as an app overlay).
- */
+/** Where a screen translation gets the screen from: the screen capture session ([ScreenCaptureService]). */
 interface CaptureSource {
     /** Context the overlay window is added with, and its window type. */
     val windowContext: Context
@@ -30,15 +26,11 @@ interface CaptureSource {
 
     /** Takes a screenshot; [onDone] gets it on the main thread, or null when it could not. */
     fun screenshot(onDone: (Bitmap?) -> Unit)
-
-    /** The apps' own text on screen, or null when this source cannot read it. Off the main thread. */
-    fun readWindows(screen: Rect): List<ScreenBlock>?
 }
 
 /**
  * One screen translation at a time, from a [CaptureSource]: the floating button hides (so it is in
- * neither the screenshot nor the text), the screenshot is taken, the text is read (the apps' text
- * and recognition in the screenshot, see [TranslateSettings.source]), the overlay shows the pieces
+ * none of the screenshot), the screenshot is taken, its text is recognised, the overlay shows the pieces
  * found while the AI translates them, then the result. The button comes back with the overlay's
  * closing.
  */
@@ -56,8 +48,7 @@ class ScreenTranslator(private val source: CaptureSource) {
     /** The screen keeps changing on its own (a video, an animation): no restarting, no auto-closing. */
     private var restless = false
 
-    // One screenshot at a time, and not too close together (the accessibility service refuses
-    // screenshots less than a third of a second apart).
+    // One screenshot at a time, and not too close together (a capture needs a fresh frame).
     private var shooting = false
     private var lastShotAt = 0L
     private val shotQueue = ArrayDeque<(Bitmap?) -> Unit>()
@@ -262,27 +253,17 @@ class ScreenTranslator(private val source: CaptureSource) {
     }
 
     /**
-     * Reads the screen's text: the windows' text (on a worker) and, at the same time, recognition
-     * in the screenshot, then [combine]s them.
-     *
-     * Which text gets translated: "Chữ của app", the windows' text only; "Chữ trên ảnh", only what
-     * recognition finds; "Tự động", both (see [ScreenReader.merge]): the apps' text where there is
-     * some (exact, any language), what recognition finds where the apps give none (web pages that
-     * expose no text, images, games, video). Without a screenshot (Android 10 and older) or when
-     * recognition fails, the apps' text alone. A source that cannot read the apps' text (the
-     * screen capture) always recognises.
+     * Reads the screen's text: recognition in the screenshot, with the scripts chosen in Settings
+     * ("Tự động": Latin and Chinese).
      */
     private fun read(gen: Int, settings: TranslateSettings, shot: Bitmap?) {
         if (gen != generation) return
-        if (TranslateSettings.overlayStyle(context).display == OverlayStyle.DISPLAY_SELECT) {
+        // "Tự chọn" and "Khoanh vùng": only the words are read; nothing is translated until a choice.
+        if (TranslateSettings.overlayStyle(context).choosing) {
             readWords(gen, settings, shot)
             return
         }
-        val screen = screenBounds()
-        worker.execute {
-            val windows = if (settings.source == TranslateSettings.SOURCE_OCR) emptyList() else source.readWindows(screen)
-            main.post { readWith(gen, settings, shot, windows) }
-        }
+        readWith(gen, settings, shot)
     }
 
     /**
@@ -291,10 +272,7 @@ class ScreenTranslator(private val source: CaptureSource) {
      */
     private fun readWords(gen: Int, settings: TranslateSettings, shot: Bitmap?) {
         if (shot == null) {
-            showOverlay().showError(
-                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) "Nhận dạng chữ trên ảnh cần Android 11 trở lên" else "Không chụp được màn hình",
-                ::openSettings,
-            )
+            showOverlay().showError("Không chụp được màn hình", ::openSettings)
             return
         }
         val ui = showOverlay()
@@ -304,6 +282,10 @@ class ScreenTranslator(private val source: CaptureSource) {
         } else {
             listOf(settings.ocrScript)
         }
+        withInstalled(gen, scripts) { usable -> readWordsWith(gen, settings, shot, ui, usable) }
+    }
+
+    private fun readWordsWith(gen: Int, settings: TranslateSettings, shot: Bitmap, ui: TranslateOverlay, scripts: List<Int>) {
         ScreenReader.recognizeWords(context, shot, scripts) { result ->
             if (gen != generation || overlay !== ui) return@recognizeWords
             result.onSuccess { all ->
@@ -326,52 +308,65 @@ class ScreenTranslator(private val source: CaptureSource) {
         }
     }
 
-    private fun readWith(gen: Int, given: TranslateSettings, shot: Bitmap?, windows: List<ScreenBlock>?) {
-        if (gen != generation) return
-        // No apps' text from this source: recognition is all there is.
-        val settings = if (windows == null) given.copy(source = TranslateSettings.SOURCE_OCR) else given
-        val nodes = windows.orEmpty()
-        val ocrMode = settings.source == TranslateSettings.SOURCE_OCR
-        if (ocrMode && shot == null) {
-            showOverlay().showError(
-                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) "Nhận dạng chữ trên ảnh cần Android 11 trở lên" else "Không chụp được màn hình",
-                ::openSettings,
-            )
-            return
-        }
-        Log.i(TAG, "translate: +${SystemClock.uptimeMillis() - runStart}ms ${nodes.size} text blocks (${ScreenReader.letters(nodes)} letters)")
-        if (shot == null || settings.source == TranslateSettings.SOURCE_TEXT) {
-            translate(gen, settings, nodes, shot)
-            return
-        }
-        // The screenshot is taken: the overlay may show now, it is in neither the shot nor the text.
-        showOverlay().showLoading(nodes, "Đang đọc màn hình…")
-        val scripts = if (settings.ocrScript == TranslateSettings.SCRIPT_AUTO) ScreenReader.scriptsFor(nodes) else listOf(settings.ocrScript)
-        Log.i(TAG, "translate: recognising scripts $scripts")
-        ScreenReader.recognizeAll(context, shot, scripts) { result ->
-            if (gen != generation) return@recognizeAll
-            combine(gen, settings, nodes, result, shot)
+    /** Said once per session: the Chinese model is not downloaded, so Chinese is not read in images. */
+    private var toldChineseMissing = false
+
+    /**
+     * Runs [go] with those of [wanted] whose recognition model is on the phone (the Chinese one is
+     * downloaded only when the user asks, in Settings). A missing Chinese model is said once, in a
+     * toast; with nothing left to recognise with, the overlay says what to download.
+     */
+    private fun withInstalled(gen: Int, wanted: List<Int>, go: (List<Int>) -> Unit) {
+        ScreenReader.installedScripts(context, wanted) { usable, missing ->
+            if (gen != generation) return@installedScripts
+            if (TranslateSettings.SCRIPT_CHINESE in missing) Log.i(TAG, "translate: Chinese model not downloaded, left out")
+            if (usable.isEmpty()) {
+                showOverlay().showError(CHINESE_MISSING, ::openSettings)
+                return@installedScripts
+            }
+            if (TranslateSettings.SCRIPT_CHINESE in missing && !toldChineseMissing) {
+                toldChineseMissing = true
+                Toast.makeText(context, "Chưa tải bộ nhận dạng chữ Trung nên chưa đọc được chữ Trung trên ảnh. Tải trong Cài đặt → Dịch AI.", Toast.LENGTH_LONG).show()
+            }
+            go(usable)
         }
     }
 
-    private fun combine(gen: Int, settings: TranslateSettings, nodes: List<ScreenBlock>, recognised: Result<ScreenReader.Recognition>, shot: Bitmap) {
+    private fun readWith(gen: Int, settings: TranslateSettings, shot: Bitmap?) {
+        if (gen != generation) return
+        if (shot == null) {
+            showOverlay().showError("Không chụp được màn hình", ::openSettings)
+            return
+        }
+        // The screenshot is taken: the overlay may show now, it is not in the shot.
+        showOverlay().showLoading(emptyList(), "Đang đọc màn hình…")
+        val wanted = if (settings.ocrScript == TranslateSettings.SCRIPT_AUTO) {
+            listOf(TranslateSettings.SCRIPT_LATIN, TranslateSettings.SCRIPT_CHINESE)
+        } else {
+            listOf(settings.ocrScript)
+        }
+        withInstalled(gen, wanted) { scripts ->
+            Log.i(TAG, "translate: recognising scripts $scripts")
+            ScreenReader.recognizeAll(context, shot, scripts) { result ->
+                if (gen != generation) return@recognizeAll
+                combine(gen, settings, result, shot)
+            }
+        }
+    }
+
+    private fun combine(gen: Int, settings: TranslateSettings, recognised: Result<ScreenReader.Recognition>, shot: Bitmap) {
         recognised.onSuccess { recognition ->
             // The status bar's clock and icons read as stray "words": not part of any app.
             val top = statusBarHeight()
-            val found = recognition.blocks.filter { it.bounds.centerY() > top }
-            val blocks = if (settings.source == TranslateSettings.SOURCE_OCR) found else ScreenReader.merge(nodes, found, recognition.scripts)
-            Log.i(TAG, "translate: +${SystemClock.uptimeMillis() - runStart}ms ocr (${recognition.scripts}) found ${found.size} blocks, using ${blocks.size}")
+            val blocks = recognition.blocks.filter { it.bounds.centerY() > top }
+            Log.i(TAG, "translate: +${SystemClock.uptimeMillis() - runStart}ms ocr (${recognition.scripts}) found ${blocks.size} blocks")
             translate(gen, settings, blocks, shot)
         }.onFailure { e ->
             Log.w(TAG, "translate: ocr failed", e)
-            if (settings.source != TranslateSettings.SOURCE_OCR && nodes.isNotEmpty()) {
-                translate(gen, settings, nodes, shot)
-            } else {
-                showOverlay().showError(
-                    "Chưa nhận dạng được chữ trên ảnh. Mô-đun nhận dạng của Google Play services có thể đang tải về, hãy thử lại sau ít phút.",
-                    null,
-                )
-            }
+            showOverlay().showError(
+                "Chưa nhận dạng được chữ trên ảnh. Mô-đun nhận dạng của Google Play services có thể đang tải về, hãy thử lại sau ít phút.",
+                null,
+            )
         }
     }
 
@@ -419,7 +414,28 @@ class ScreenTranslator(private val source: CaptureSource) {
             generation++
             clearWatch()
             FloatingButtonService.restoreAfterTranslation()
-        }.also { overlay = it }
+        }.also {
+            overlay = it
+            it.onSwitchMode = ::switchMode
+            it.barFolded = foldBarNext
+            foldBarNext = false
+        }
+
+    /** The next overlay starts with its bar folded: the one a mode switch replaced had it folded. */
+    private var foldBarNext = false
+
+    /**
+     * From the bar's mode switch: [display] becomes the way the translation shows (kept in
+     * Settings too), and the screen is read again that way: the overlay steps aside for a clean
+     * screenshot. Covering translates everything (from the cache when it was translated before);
+     * choosing and drawing a region wait for the user's pick.
+     */
+    private fun switchMode(display: Int) {
+        TranslateSettings.setDisplay(context, display)
+        foldBarNext = overlay?.barFolded == true
+        overlay?.close()
+        main.post { run() }
+    }
 
     private fun openSettings() {
         runCatching { context.startActivity(SettingsActivity.intent(context, SettingsPage.TRANSLATE)) }
@@ -434,12 +450,11 @@ class ScreenTranslator(private val source: CaptureSource) {
         return if (id > 0) context.resources.getDimensionPixelSize(id) else 0
     }
 
-    private fun screenBounds(): Rect = screenBounds(context)
-
     companion object {
         /** One engine for every source: its cache makes translating the same screen again instant. */
         private val engine = TranslateEngine()
-        /** Screenshots at least this far apart (the accessibility service's own limit is 333 ms). */
+        private const val CHINESE_MISSING = "Chưa tải bộ nhận dạng chữ Trung. Mở Cài đặt → Dịch AI → Mô hình nhận dạng chữ để tải về."
+        /** Screenshots at least this far apart. */
         private const val MIN_SHOT_GAP_MS = 350L
         /** Time for the concealed overlay to leave the screen before the check screenshot. */
         private const val CONCEAL_MS = 120L

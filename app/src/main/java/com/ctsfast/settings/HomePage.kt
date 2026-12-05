@@ -48,7 +48,8 @@ import java.util.Locale
 /** What the home page shows about the system and the settings, read once per refresh (see [rememberHomeStatus]). */
 internal class HomeStatus(context: Context) {
     val translate = com.ctsfast.translate.TranslateSettings.load(context)
-    val translateService = com.ctsfast.translate.ScreenTranslate.usesScreenCapture(context) || com.ctsfast.translate.ScreenTranslate.serviceEnabled(context)
+    /** The translation shows over other apps: it needs that permission (the floating button's too). */
+    val translateCanShow = android.provider.Settings.canDrawOverlays(context)
     val assistant = SystemChecks.assistant(context)
     val google = SystemChecks.googleApp(context)
     val bubble = BubbleSettings.load(context)
@@ -212,7 +213,7 @@ private fun HomeMenu(status: HomeStatus, onNavigate: (SettingsPage?) -> Unit) {
                 MenuEntry(
                     R.drawable.ic_halo_translate, true, SettingsPage.TRANSLATE.title,
                     when {
-                        !status.translateService -> "Dịch màn hình bằng AI · chưa bật"
+                        !status.translateCanShow -> "Dịch màn hình bằng AI · cần quyền hiển thị trên app khác"
                         !com.ctsfast.translate.TranslateSettings.configured(status.translate.provider) -> "Chưa nhập API key"
                         else -> "${status.translate.provider.preset.label} · sang ${status.translate.target.label}"
                     },

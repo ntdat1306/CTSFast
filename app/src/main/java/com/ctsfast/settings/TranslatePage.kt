@@ -71,7 +71,6 @@ import com.ctsfast.translate.ScreenTranslate
 import com.google.android.gms.common.moduleinstall.ModuleInstallStatusUpdate
 import com.ctsfast.translate.TranslateEngine
 import com.ctsfast.translate.TranslateException
-import com.ctsfast.translate.TranslateService
 import com.ctsfast.translate.TranslateSettings
 import com.ctsfast.trigger.TriggerConfig
 import kotlinx.coroutines.Dispatchers
@@ -102,7 +101,6 @@ internal fun LazyListScope.translatePage(refreshTick: Int) {
 private fun TranslateReadiness(refreshTick: Int) {
     val context = LocalContext.current
     val prefs = remember { TriggerConfig.prefs(context) }
-    val serviceOn = remember(refreshTick) { ScreenTranslate.serviceEnabled(context) || TranslateService.instance != null }
     // Follows the provider fields below as they are edited on this page.
     var configTick by remember { mutableIntStateOf(0) }
     DisposableEffect(Unit) {
@@ -120,41 +118,30 @@ private fun TranslateReadiness(refreshTick: Int) {
         mutableIntStateOf(prefs.getInt(BubbleSettings.KEY_LONG_PRESS, BubbleSettings.DEFAULT_LONG_PRESS))
     }
     val onBubble = tapAction == BubbleSettings.ACTION_TRANSLATE || longPress == BubbleSettings.ACTION_TRANSLATE
-    val captureMode = remember(refreshTick, configTick) { TranslateSettings.capture(context) == TranslateSettings.CAPTURE_SCREEN }
     val canDraw = remember(refreshTick) { Settings.canDrawOverlays(context) }
     val session = remember(refreshTick, configTick) { ScreenCaptureService.instance != null }
-    val checks = if (captureMode) listOf(canDraw, apiReady) else listOf(serviceOn, apiReady)
+    val checks = listOf(canDraw, apiReady)
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Overline("Sẵn sàng", trailing = "${checks.count { it }}/${checks.size}")
         HaloCard(contentPadding = PaddingValues(vertical = 6.dp)) {
-            if (captureMode) {
-                CheckRow(
-                    "Hiển thị trên ứng dụng khác",
-                    if (canDraw) "Đã cho phép: bản dịch hiện đè lên app đang mở" else "Cần để hiện bản dịch đè lên app đang mở",
-                    canDraw,
-                ) {
-                    if (!canDraw) SmallTonalButton("Cấp quyền") { SystemChecks.openOverlayPermissionSettings(context) }
-                }
-                CheckRow(
-                    "Quyền chụp màn hình",
-                    if (session) {
-                        "Đang giữ phiên: chỉ chụp khi bạn bấm dịch, giữ tới khi tắt nút nổi hoặc bấm Dừng"
-                    } else {
-                        "Android sẽ hỏi ở lần dịch đầu tiên, rồi giữ tới khi tắt nút nổi"
-                    },
-                    if (session) true else null,
-                ) {
-                    if (session) SmallTonalButton("Dừng") { ScreenCaptureService.stop(context) }
-                }
-            } else {
-                CheckRow(
-                    "Dịch vụ trợ năng \"CTS Fast · Dịch màn hình\"",
-                    if (serviceOn) "Đang bật: đọc chữ và chụp màn hình chỉ khi bạn bấm dịch" else "Cần bật để đọc chữ trên màn hình",
-                    serviceOn,
-                ) {
-                    if (!serviceOn) SmallTonalButton("Bật") { SystemChecks.openAccessibilitySettings(context) }
-                }
+            CheckRow(
+                "Hiển thị trên ứng dụng khác",
+                if (canDraw) "Đã cho phép: bản dịch hiện đè lên app đang mở" else "Cần để hiện bản dịch đè lên app đang mở",
+                canDraw,
+            ) {
+                if (!canDraw) SmallTonalButton("Cấp quyền") { SystemChecks.openOverlayPermissionSettings(context) }
+            }
+            CheckRow(
+                "Quyền chụp màn hình",
+                if (session) {
+                    "Đang giữ phiên: chỉ chụp khi bạn bấm dịch, giữ tới khi tắt nút nổi hoặc bấm Dừng"
+                } else {
+                    "Android sẽ hỏi ở lần dịch đầu tiên, rồi giữ tới khi tắt nút nổi"
+                },
+                if (session) true else null,
+            ) {
+                if (session) SmallTonalButton("Dừng") { ScreenCaptureService.stop(context) }
             }
             CheckRow(
                 "API của AI",
@@ -186,12 +173,6 @@ private fun TranslateReadiness(refreshTick: Int) {
                 }
             }
         }
-        if (!captureMode && !serviceOn) {
-            Hint(
-                "Mở Cài đặt → Trợ năng → \"CTS Fast · Dịch màn hình\" và bật lên. Nếu Android báo \"cài đặt bị hạn chế\", " +
-                    "mở Thông tin ứng dụng của CTS Fast → menu ⋮ → \"Cho phép cài đặt bị hạn chế\" rồi bật lại.",
-            )
-        }
     }
 }
 
@@ -220,13 +201,28 @@ private fun ProviderSection() {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Overline("Nhà cung cấp AI", trailing = preset.label, trailingColor = Halo.colors.ink)
         HaloCard(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Providers.ALL.forEach { p ->
-                    ChoiceChip(p.label, p.id == providerId) {
-                        providerId = p.id
-                        TranslateSettings.setProvider(context, p.id)
-                    }
-                }
+            // A select rather than a row of chips: the list is long, and each entry says more.
+            HaloSelect(
+                label = "Nhà cung cấp",
+                options = Providers.ALL.map { p ->
+                    val saved = TranslateSettings.providerConfig(prefs, p)
+                    val custom = p.format == ApiFormat.CUSTOM
+                    val ready = if (custom) saved.url.isNotBlank() else saved.apiKey.isNotBlank()
+                    SelectOption(
+                        value = p.id,
+                        label = p.label,
+                        detail = if (custom) "Tự nhập URL, headers và body" else "Model mặc định: ${p.model}",
+                        badge = if (!ready) null else if (custom) "Đã cấu hình" else "Đã có key",
+                        icon = providerIcon(p.id),
+                        // OpenAI, OpenRouter and Groq have one-colour logos (and "Tuỳ chỉnh" a line icon).
+                        iconTinted = p.id in setOf("openai", "openrouter", "groq", "custom"),
+                    )
+                },
+                selected = providerId,
+                sheetTitle = "Chọn nhà cung cấp AI",
+            ) { id ->
+                providerId = id
+                TranslateSettings.setProvider(context, id)
             }
             HaloField(
                 label = if (custom) "API key (không bắt buộc)" else "API key",
@@ -503,77 +499,35 @@ private fun LanguageSection() {
 private fun SourceSection() {
     val context = LocalContext.current
     val initial = remember { TranslateSettings.load(context) }
-    var source by remember { mutableIntStateOf(initial.source) }
     var script by remember { mutableIntStateOf(initial.ocrScript) }
-    var capture by remember { mutableIntStateOf(TranslateSettings.capture(context)) }
-    val captureMode = capture == TranslateSettings.CAPTURE_SCREEN
-    val ocrAvailable = captureMode || Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Overline("Đọc màn hình")
         HaloCard(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text("Cách lấy màn hình", style = MaterialTheme.typography.bodyLarge, color = Halo.colors.ink)
-            Segmented(
-                listOf(
-                    TranslateSettings.CAPTURE_ACCESSIBILITY to "Trợ năng",
-                    TranslateSettings.CAPTURE_SCREEN to "Chụp màn hình",
-                ),
-                selected = capture,
-            ) {
-                capture = it
-                TranslateSettings.setCapture(context, it)
-                // Back to accessibility: the capture session has nothing left to do.
-                if (it != TranslateSettings.CAPTURE_SCREEN) ScreenCaptureService.stop(context)
-            }
+            // One way only: the screen capture (no choice to make, just how it works).
             Hint(
-                if (captureMode) {
-                    "Không cần trợ năng. Lần dịch đầu tiên Android hỏi quyền chụp màn hình, phiên được giữ tới khi tắt nút nổi " +
-                        "(có biểu tượng chia sẻ màn hình trên thanh trạng thái). Chỉ chụp đúng lúc bạn bấm dịch; chữ luôn được nhận dạng trên ảnh."
-                } else {
-                    "Đọc thẳng chữ của các app (chính xác nhất) và chụp màn hình, cần bật dịch vụ trợ năng \"CTS Fast · Dịch màn hình\"."
-                },
+                "Màn hình được lấy bằng quyền chụp màn hình: lần dịch đầu tiên Android hỏi, phiên được giữ tới khi tắt nút nổi " +
+                    "(có biểu tượng chia sẻ màn hình trên thanh trạng thái). Chỉ chụp đúng lúc bạn bấm dịch; chữ được nhận dạng trên ảnh, ngay trên máy.",
             )
-            if (!captureMode) Segmented(
+            Text("Loại chữ cần nhận dạng", style = MaterialTheme.typography.bodyLarge, color = Halo.colors.ink)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(
-                    TranslateSettings.SOURCE_AUTO to "Tự động",
-                    TranslateSettings.SOURCE_TEXT to "Chữ của app",
-                    TranslateSettings.SOURCE_OCR to "Chữ trên ảnh",
-                ),
-                selected = source,
-            ) {
-                source = it
-                TranslateSettings.setSource(context, it)
-            }
-            if (!captureMode) Hint(
-                when (source) {
-                    TranslateSettings.SOURCE_TEXT -> "Chỉ lấy chữ của các app: chính xác, mọi ngôn ngữ, nhưng bỏ qua chữ nằm trong ảnh, video, game."
-                    TranslateSettings.SOURCE_OCR -> "Luôn nhận dạng chữ trên ảnh chụp màn hình (chạy trên máy, qua Google Play services): thấy cả chữ trong ảnh và game."
-                    else -> "Kết hợp chữ của các app (chính xác) với nhận dạng chữ trên ảnh chụp cho những chỗ app không cung cấp chữ: trang web, ảnh, game, video."
-                } + if (!ocrAvailable && source != TranslateSettings.SOURCE_TEXT) " Nhận dạng chữ trên ảnh cần Android 11 trở lên." else "",
-            )
-            if (captureMode || source != TranslateSettings.SOURCE_TEXT) {
-                Text("Loại chữ cần nhận dạng", style = MaterialTheme.typography.bodyLarge, color = Halo.colors.ink)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(
-                        TranslateSettings.SCRIPT_AUTO to "Tự động",
-                        TranslateSettings.SCRIPT_LATIN to "Latin (Anh, Pháp…)",
-                        TranslateSettings.SCRIPT_CHINESE to "中文",
-                    ).forEach { (value, label) ->
-                        ChoiceChip(label, value == script) {
-                            script = value
-                            TranslateSettings.setOcrScript(context, value)
-                        }
+                    TranslateSettings.SCRIPT_AUTO to "Tự động",
+                    TranslateSettings.SCRIPT_LATIN to "Latin (Anh, Pháp…)",
+                    TranslateSettings.SCRIPT_CHINESE to "中文",
+                ).forEach { (value, label) ->
+                    ChoiceChip(label, value == script) {
+                        script = value
+                        TranslateSettings.setOcrScript(context, value)
                     }
                 }
-                Hint(
-                    if (script == TranslateSettings.SCRIPT_AUTO && captureMode) {
-                        "Đọc cả chữ Latin và chữ Trung trên ảnh chụp (chậm hơn một chút so với chọn đúng một loại)."
-                    } else if (script == TranslateSettings.SCRIPT_AUTO) {
-                        "Luôn đọc chữ Latin, thêm chữ Trung khi màn hình có; với ảnh hay game không có chữ của app thì đọc cả hai (chậm hơn một chút)."
-                    } else {
-                        "Chỉ nhận dạng loại chữ đã chọn (bộ chữ Trung đọc được cả chữ Latin): nhanh nhất khi bạn biết trước ngôn ngữ."
-                    },
-                )
             }
+            Hint(
+                if (script == TranslateSettings.SCRIPT_AUTO) {
+                    "Đọc cả chữ Latin và chữ Trung trên ảnh chụp (chậm hơn một chút so với chọn đúng một loại)."
+                } else {
+                    "Chỉ nhận dạng loại chữ đã chọn (bộ chữ Trung đọc được cả chữ Latin): nhanh nhất khi bạn biết trước ngôn ngữ."
+                },
+            )
         }
     }
 }
@@ -582,13 +536,13 @@ private fun SourceSection() {
 
 /**
  * Which text recognition models are on this phone (Play services keeps them, shared with other
- * apps, outside the APK), with a button to download a missing one and its progress.
+ * apps, outside the APK), with a button to download a missing one and its progress. The Latin one
+ * comes with the app's install; the Chinese one only when the user downloads it here.
  */
 @Composable
 private fun ModelsSection(refreshTick: Int) {
     val context = LocalContext.current
-    // Only the Latin model comes from Play services; the Chinese one is in the APK.
-    val models = listOf(TranslateSettings.SCRIPT_LATIN to "Chữ Latin")
+    val models = listOf(TranslateSettings.SCRIPT_LATIN to "Chữ Latin", TranslateSettings.SCRIPT_CHINESE to "Chữ Trung")
     // null: still checking; true / false: there or not; a progress while it downloads.
     val available = remember { mutableStateMapOf<Int, Boolean?>() }
     val progress = remember { mutableStateMapOf<Int, ScreenReader.ModelProgress>() }
@@ -601,7 +555,6 @@ private fun ModelsSection(refreshTick: Int) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Overline("Mô hình nhận dạng chữ trên máy")
         HaloCard(contentPadding = PaddingValues(vertical = 6.dp)) {
-            CheckRow("Chữ Trung", "Có sẵn trong app, dùng được ngay và khi không có mạng", true)
             models.forEach { (script, name) ->
                 val p = progress[script]
                 val there = available[script]
@@ -609,11 +562,21 @@ private fun ModelsSection(refreshTick: Int) {
                     p != null && downloading(p.state) -> downloadText(p) to null
                     p != null && p.state == ModuleInstallStatusUpdate.InstallState.STATE_FAILED -> "Tải không được: cần mạng và tài khoản Google trên máy" to false
                     there == true -> "Đã có trên máy" to true
+                    there == false && script == TranslateSettings.SCRIPT_CHINESE -> "Chưa tải: bấm Tải về khi cần đọc chữ Trung trên ảnh" to null
                     there == false -> "Chưa có: Google Play services sẽ tự tải, hoặc tải ngay" to false
                     available.containsKey(script) -> "Không kiểm tra được (Google Play services?)" to null
                     else -> "Đang kiểm tra…" to null
                 }
                 CheckRow(name, detail, ok) {
+                    // The Chinese one can be removed again (Play services deletes it once no app needs it).
+                    if (there == true && script == TranslateSettings.SCRIPT_CHINESE && (p == null || !downloading(p.state))) {
+                        SmallTonalButton("Gỡ") {
+                            available[script] = false
+                            ScreenReader.releaseModel(context, script) { taken ->
+                                if (!taken) Toast.makeText(context, "Đã ngừng dùng bộ chữ Trung; Google Play services sẽ xoá khi có thể", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
                     if (there == false && (p == null || !downloading(p.state))) {
                         SmallTonalButton("Tải về") {
                             progress[script] = ScreenReader.ModelProgress(ModuleInstallStatusUpdate.InstallState.STATE_PENDING)
@@ -630,9 +593,10 @@ private fun ModelsSection(refreshTick: Int) {
             }
         }
         Hint(
-            "Mô hình chữ Trung nằm sẵn trong app. Mô hình chữ Latin do Google Play services tải và lưu riêng (dùng chung " +
-                "với các app khác của Google), cần mạng và tài khoản Google; khi chưa có, app vẫn dịch được chữ của các app, " +
-                "chỉ thiếu phần đọc chữ Latin trong ảnh.",
+            "Các mô hình do Google Play services tải và lưu riêng, không nằm trong app (dùng chung với các app khác của " +
+                "Google), cần mạng và tài khoản Google. Chữ Latin được tải tự động; chữ Trung chỉ tải khi bạn bấm Tải về, " +
+                "và bấm Gỡ để bỏ đi (Play services xoá khi không app nào khác dùng). Play services tự cập nhật mô hình khi có bản mới. " +
+                "Khi chưa có, chưa đọc được loại chữ đó trên màn hình.",
         )
     }
 }
@@ -723,4 +687,15 @@ private fun HaloField(
         ),
         modifier = Modifier.fillMaxWidth(),
     )
+}
+
+/** The logo shown for a provider in the picker. */
+private fun providerIcon(id: String): Int = when (id) {
+    "deepseek" -> R.drawable.ic_provider_deepseek
+    "openai" -> R.drawable.ic_provider_openai
+    "gemini" -> R.drawable.ic_provider_gemini
+    "claude" -> R.drawable.ic_provider_claude
+    "openrouter" -> R.drawable.ic_provider_openrouter
+    "groq" -> R.drawable.ic_provider_groq
+    else -> R.drawable.ic_halo_sliders
 }
