@@ -95,6 +95,24 @@
             android:taskAffinity=""
             android:theme="@android:style/Theme.NoDisplay" />
 
+        <!-- "Dịch câu": a typed sentence translated with AI, in a sheet over the app in use. -->
+        <activity
+            android:name=".translate.TextTranslateActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="Dịch câu"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.ctsfast.text"
+            android:theme="@style/Theme.CTSFast.Sheet"
+            android:windowSoftInputMode="adjustResize|stateHidden">
+            <!-- Text selected in any app: "Dịch câu" in its selection menu. -->
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
         <!-- Screen translation with AI: the screen comes from a screen capture session the user allows. -->
         <service
             android:name=".translate.ScreenCaptureService"

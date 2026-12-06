@@ -47,8 +47,9 @@ import kotlin.math.roundToInt
 /**
  * The translation shown over the screen, as Gemini's screen translation does: every piece of text
  * covered by its translation, on a box in the colour of what was under it (sampled from the
- * screenshot), in the text's own colour, shrunk to fit. Under it, a bar to hold for the original,
- * list every translation, copy them all or close.
+ * screenshot), in the text's own colour, shrunk to fit. Under it, a bar: what translated and how
+ * long it took, the three ways to show a translation, "Dịch" (nothing is translated until it is
+ * tapped), the context, fold and close.
  *
  * One full-screen app overlay window (the "display over other apps" permission, above the app
  * in use). It takes focus, so Back closes it, and it closes itself when focus goes
@@ -81,6 +82,8 @@ class TranslateOverlay(
     private val statusActions = LinearLayout(context)
     private val bar = LinearLayout(context)
     private val barCaption = TextView(context)
+    /** "Dịch" in the bar: shown while the screen is read but not translated yet ([showReady]). */
+    private var barTranslate: TextView? = null
     /** The bar folded away: only [barToggle] shows, in a corner, until it is tapped. */
     private var barCollapsed = false
     /** The folded bar: a small round button that brings it back. */
@@ -118,8 +121,15 @@ class TranslateOverlay(
      */
     var onTranslateText: ((List<String>, (Result<List<String?>>) -> Unit) -> Unit)? = null
 
+    /** Set by the translator for [showReady]: the user tapped "Dịch", translate what was read. */
+    var onTranslateAll: (() -> Unit)? = null
+
     /** The user picked another way to show the translation in the bar ([OverlayStyle.display]). */
     var onSwitchMode: ((Int) -> Unit)? = null
+    /** The note about the situation was changed in [showNote]. */
+    var onNoteChanged: (() -> Unit)? = null
+    /** The bar's row showing the note about the situation. */
+    private val noteRow = TextView(context)
 
     /** The bar's mode switch: each way to show the translation and its tab. */
     private val modeTabs = ArrayList<Pair<Int, TextView>>()
@@ -186,6 +196,37 @@ class TranslateOverlay(
         setStatus(label, spinner = true)
     }
 
+    /**
+     * "Ghi đè" before anything is translated: the pieces of text found are marked softly, and the
+     * bar waits with its "Dịch" button. Nothing is sent to the AI until it is tapped.
+     */
+    fun showReady(blocks: List<ScreenBlock>, caption: String, style: OverlayStyle) {
+        this.style = style
+        updateModeTabs()
+        attach()
+        blocksView.stopPulse()
+        blocksView.pending = blocks
+        items = emptyList()
+        blocksView.items = emptyList()
+        status.visibility = View.GONE
+        this.caption = caption
+        barCaption.text = caption
+        setBarTranslate(true)
+        // The button is the point of this state: the bar shows whole even if it was folded.
+        barCollapsed = false
+        revealBar()
+    }
+
+    /** Whether the bar offers "Dịch"; without it, "Sổ tạm" takes the room. */
+    private fun setBarTranslate(shown: Boolean) {
+        barTranslate?.visibility = if (shown) View.VISIBLE else View.GONE
+        (contextButton.layoutParams as? LinearLayout.LayoutParams)?.let {
+            it.width = if (shown) ViewGroup.LayoutParams.WRAP_CONTENT else 0
+            it.weight = if (shown) 0f else 1f
+            contextButton.layoutParams = it
+        }
+    }
+
     /** The result: [translations] in the order of [blocks]; a null one leaves its text as it is. */
     fun showResult(blocks: List<ScreenBlock>, translations: List<String?>, screenshot: Bitmap?, caption: String, style: OverlayStyle = OverlayStyle()) {
         this.style = style
@@ -205,6 +246,7 @@ class TranslateOverlay(
         status.visibility = View.GONE
         this.caption = caption
         barCaption.text = caption
+        setBarTranslate(false)
         revealBar()
         if (items.isEmpty()) setStatus("Không có chữ nào cần dịch", spinner = false)
     }
@@ -226,6 +268,7 @@ class TranslateOverlay(
         blocksView.clearSelection()
         this.caption = caption
         barCaption.text = caption
+        setBarTranslate(false)
         revealBar()
         if (found.isEmpty()) {
             setStatus("Không tìm thấy chữ nào trên màn hình", spinner = false)
@@ -329,7 +372,7 @@ class TranslateOverlay(
         hideTooltip()
         blocksView.clearSelection()
         updateContextButton()
-        setStatus("Đã thêm vào ngữ cảnh · ${linesIn(contextText)} dòng", spinner = false)
+        setStatus("Đã lưu vào sổ tạm · ${linesIn(contextText)} dòng", spinner = false)
         status.postDelayed({
             if (tooltip == null && card == null && panel == null && statusSpinner.visibility != View.VISIBLE) {
                 status.visibility = View.GONE
@@ -343,7 +386,7 @@ class TranslateOverlay(
         val n = linesIn(contextText)
         contextCount.text = n.toString()
         contextCount.visibility = if (n > 0) View.VISIBLE else View.GONE
-        contextButton.contentDescription = if (n > 0) "Ngữ cảnh, $n dòng" else "Ngữ cảnh, trống"
+        contextButton.contentDescription = if (n > 0) "Sổ tạm, $n dòng" else "Sổ tạm, trống"
     }
 
     /**
@@ -474,7 +517,7 @@ class TranslateOverlay(
         fun edited() {
             contextText = field.text.toString()
             val n = linesIn(field.text)
-            title.text = if (n > 0) "Ngữ cảnh · $n dòng" else "Ngữ cảnh"
+            title.text = if (n > 0) "Sổ tạm · $n dòng" else "Sổ tạm"
             clear.visibility = if (field.text.isNullOrEmpty()) View.INVISIBLE else View.VISIBLE
             translate.alpha = if (n > 0) 1f else 0.4f
             updateContextButton()
@@ -487,6 +530,65 @@ class TranslateOverlay(
         })
         // "Xoá hết" on its own at the left, away from "Dịch".
         pageButtons(page, clear, spacer(), translate)
+        contextField = field
+    }
+
+    /** The bar's note row: the note, or the invitation to write one. */
+    private fun updateNoteRow() {
+        val note = TranslateSettings.screenContext(context).trim()
+        noteRow.text = if (note.isEmpty()) "＋ Thêm ngữ cảnh để AI dịch chuẩn hơn" else "Ngữ cảnh: $note"
+        noteRow.setTextColor(if (note.isEmpty()) c.ink2 else c.ink)
+        noteRow.contentDescription = if (note.isEmpty()) "Thêm ngữ cảnh" else "Sửa ngữ cảnh: $note"
+    }
+
+    /**
+     * "Ngữ cảnh" over the whole screen: what the user says about what is on the screen ("I am
+     * shopping on Taobao"), in any language. It goes to the AI with every translation, until changed.
+     */
+    private fun showNote() {
+        card?.let { hideCard(restoreTooltip = false) }
+        val page = fullPage(TextView(context).apply { text = "Ngữ cảnh" })
+        page.addView(
+            TextView(context).apply {
+                text = "Cho AI biết bạn đang xem gì để chọn nghĩa và cách xưng hô cho đúng. Viết bằng tiếng nào cũng được. " +
+                    "Ngữ cảnh được giữ cho các lần dịch sau, đến khi bạn sửa hoặc xoá."
+                typeface = font
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                setTextColor(c.ink2)
+                setPadding(0, dp(6), 0, dp(14))
+            },
+        )
+        val saved = TranslateSettings.screenContext(context)
+        val field = android.widget.EditText(context).apply {
+            setText(saved)
+            setSelection(text.length)
+            hint = "Ví dụ: Tôi đang mua quần áo trên Taobao"
+            setHintTextColor(c.ink2)
+            typeface = font
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setTextColor(c.ink)
+            background = rounded(c.surface2, 16 * density)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            gravity = Gravity.TOP or Gravity.START
+            minLines = 3
+            maxLines = 6
+            filters = arrayOf(android.text.InputFilter.LengthFilter(TranslateEngine.NOTE_MAX))
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        }
+        page.addView(field, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        page.addView(View(context), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        pageButtons(
+            page,
+            pillButton("Xoá hết") { field.setText("") },
+            spacer(),
+            pillButton("Lưu", accent = true) {
+                val note = field.text.toString().trim()
+                TranslateSettings.setScreenContext(context, note)
+                updateNoteRow()
+                hideList()
+                if (note != saved.trim()) onNoteChanged?.invoke()
+            },
+        )
         contextField = field
     }
 
@@ -602,7 +704,7 @@ class TranslateOverlay(
         page.addView(ScrollView(context).apply { addView(list); isVerticalScrollBarEnabled = false }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         pageButtons(
             page,
-            pillButton("Sửa ngữ cảnh") { showContext() },
+            pillButton("Sửa sổ tạm") { showContext() },
             spacer(),
             pillButton("Sao chép tất cả", accent = true) { copy(pairs.joinToString("\n") { it.first }) },
         )
@@ -814,7 +916,8 @@ class TranslateOverlay(
 
     @SuppressLint("ClickableViewAccessibility")
     private fun buildBar() {
-        // The mode switch over one row: the caption (provider, time, language), fold, ✕.
+        // Three rows: the caption (provider, time, language) whole on top, the mode switch, then
+        // the actions: "Dịch" while nothing is translated yet, the context, fold, ✕.
         bar.orientation = LinearLayout.VERTICAL
         bar.gravity = Gravity.CENTER_HORIZONTAL
         bar.background = rounded(c.surface, 24 * density)
@@ -824,22 +927,51 @@ class TranslateOverlay(
         barCaption.setTextColor(c.ink2)
         barCaption.typeface = font
         barCaption.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-        barCaption.maxLines = 1
+        barCaption.maxLines = 2
         barCaption.ellipsize = TextUtils.TruncateAt.END
-        barCaption.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        barCaption.gravity = Gravity.CENTER
+        bar.addView(
+            barCaption,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                leftMargin = dp(10); rightMargin = dp(10); topMargin = dp(2); bottomMargin = dp(8)
+            },
+        )
         bar.addView(buildModeSwitch(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)).apply { bottomMargin = dp(8) })
-        // One row under it: the caption, then the fold button and ✕ side by side.
+        noteRow.apply {
+            typeface = font
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            gravity = Gravity.CENTER_VERTICAL
+            background = pressable(c.surface2, 18 * density)
+            setPadding(dp(14), 0, dp(14), 0)
+            isClickable = true
+            setOnClickListener { showNote() }
+        }
+        updateNoteRow()
+        bar.addView(noteRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)).apply { bottomMargin = dp(8) })
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        row.addView(barCaption, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(10); marginEnd = dp(8) })
+        val translate = pillButton("Dịch", accent = true) {
+            // The status pill says what is going on from here.
+            hideBar()
+            onTranslateAll?.invoke()
+        }.apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            contentDescription = "Dịch màn hình"
+            visibility = View.GONE
+        }
+        barTranslate = translate
+        row.addView(translate, LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(6) })
         // Both as drawn icons, centred in their circles (a "✕" character sat low, by the font).
         val fold = roundIconButton(R.drawable.ic_halo_chevron, rotation = 90f, description = "Thu gọn thanh công cụ") {
             barCollapsed = true
             revealBar()
         }
-        row.addView(buildContextButton(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)).apply { marginEnd = dp(6) })
+        contextButton.gravity = Gravity.CENTER
+        row.addView(buildContextButton(), LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(6) })
         row.addView(fold, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(6) })
         row.addView(roundIconButton(R.drawable.ic_halo_close, description = "Đóng bản dịch") { close() }, LinearLayout.LayoutParams(dp(40), dp(40)))
         bar.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -1033,10 +1165,10 @@ class TranslateOverlay(
         }
     }
 
-    /** "Ngữ cảnh" in the bar: the note icon, the word and, once something is in it, its count. */
+    /** "Sổ tạm" in the bar: the note icon, the word and, once something is in it, its count. */
     private fun buildContextButton(): View = contextButton.apply {
         orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
+        gravity = Gravity.CENTER
         background = pressable(c.surface2, 20 * density)
         setPadding(dp(10), 0, dp(12), 0)
         isClickable = true
@@ -1050,7 +1182,7 @@ class TranslateOverlay(
         )
         addView(
             TextView(context).apply {
-                text = "Ngữ cảnh"
+                text = "Sổ tạm"
                 typeface = fontBold
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 setTextColor(c.ink)
@@ -1346,7 +1478,7 @@ class TranslateOverlay(
 
         fun selectedWords(): List<ScreenReader.Word> = when {
             rectMode -> words.filter { selRect.contains(it.bounds.exactCenterX(), it.bounds.exactCenterY()) }
-            selFrom >= 0 && selTo < words.size -> words.subList(selFrom, selTo + 1)
+            selFrom >= 0 && selTo < words.size -> ScreenReader.chosenRange(words, selFrom, selTo)
             else -> emptyList()
         }
 
@@ -1373,31 +1505,7 @@ class TranslateOverlay(
          * The word nearest a point: on the line nearest it (vertically), the word nearest it
          * there. So a finger between two lines or past a line's end still picks something sensible.
          */
-        private fun nearestWord(x: Float, y: Float): Int {
-            if (words.isEmpty()) return -1
-            var bestLine = -1
-            var bestDy = Float.MAX_VALUE
-            for (w in words) {
-                val b = w.bounds
-                val dy = if (y < b.top) b.top - y else if (y > b.bottom) y - b.bottom else 0f
-                if (dy < bestDy) {
-                    bestDy = dy
-                    bestLine = w.line
-                }
-            }
-            var best = -1
-            var bestDx = Float.MAX_VALUE
-            words.forEachIndexed { i, w ->
-                if (w.line != bestLine) return@forEachIndexed
-                val b = w.bounds
-                val dx = if (x < b.left) b.left - x else if (x > b.right) x - b.right else 0f
-                if (dx < bestDx) {
-                    bestDx = dx
-                    best = i
-                }
-            }
-            return best
-        }
+        private fun nearestWord(x: Float, y: Float): Int = ScreenReader.nearestWord(words, x, y, 12 * density)
 
         /** Where the start and end handles point: the bottom-left of the first word, the bottom-right of the last. */
         private fun startPoint(): PointF? = words.getOrNull(selFrom)?.let { PointF(it.bounds.left.toFloat(), it.bounds.bottom.toFloat()) }

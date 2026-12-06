@@ -921,20 +921,38 @@ private fun BubbleBehaviour(refreshTick: Int, power: BubblePower) {
     }
 }
 
-/** A gesture of the button ([title]) and the action it does: the four choices, and what the chosen one does. */
+/**
+ * A gesture of the button ([title]) and the action it does: a select, its sheet listing every action
+ * with its icon and what it does.
+ */
 @Composable
 private fun ActionChoice(title: String, selected: Int, onSelect: (Int) -> Unit) {
-    Column(Modifier.padding(RowPadding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        RowText(
-            title,
-            when (selected) {
-                BubbleSettings.ACTION_CTS -> "Mở Circle to Search"
-                BubbleSettings.ACTION_TRANSLATE -> "Dịch chữ trên màn hình bằng AI, hiện bản dịch ngay tại chỗ"
-                BubbleSettings.ACTION_GEMINI -> "Mở bảng Gemini (Ask Gemini, có nút Live) như khi giữ nút nguồn"
-                else -> "Mở trang cài đặt này"
+    Column(Modifier.padding(RowPadding)) {
+        HaloSelect(
+            label = title,
+            options = BubbleSettings.ACTIONS.map { (action, name) ->
+                SelectOption(
+                    value = action,
+                    label = if (action == BubbleSettings.ACTION_CTS) "Circle to Search" else name,
+                    detail = when (action) {
+                        BubbleSettings.ACTION_CTS -> "Khoanh hoặc chạm vào thứ trên màn hình để tìm"
+                        BubbleSettings.ACTION_TRANSLATE -> "Dịch chữ trên màn hình bằng AI, hiện bản dịch ngay tại chỗ"
+                        BubbleSettings.ACTION_TEXT -> "Gõ hoặc dán một câu, AI dịch sang tiếng Trung, Việt hoặc Anh"
+                        BubbleSettings.ACTION_GEMINI -> "Mở bảng Gemini (Ask Gemini, có nút Live) như khi giữ nút nguồn"
+                        else -> "Mở trang cài đặt này"
+                    },
+                    icon = when (action) {
+                        BubbleSettings.ACTION_CTS -> R.drawable.ic_action_cts
+                        BubbleSettings.ACTION_TRANSLATE -> R.drawable.ic_action_translate
+                        BubbleSettings.ACTION_TEXT -> R.drawable.ic_action_text
+                        BubbleSettings.ACTION_GEMINI -> R.drawable.ic_provider_gemini
+                        else -> R.drawable.ic_action_settings
+                    },
+                )
             },
+            selected = selected,
+            onSelect = onSelect,
         )
-        Segmented(BubbleSettings.ACTIONS, selected = selected, onSelect = onSelect)
     }
 }
 

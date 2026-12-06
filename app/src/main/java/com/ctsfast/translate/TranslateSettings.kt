@@ -38,6 +38,9 @@ data class TranslateSettings(
         private const val KEY_CUSTOM_PATH = "custom_path"
         private const val KEY_PROMPT = "system_prompt"
         private const val KEY_SLANG = "slang"
+        private const val KEY_TEXT_CONTEXT = "text_context"
+        private const val KEY_TEXT_TARGET = "text_target"
+        private const val KEY_SCREEN_CONTEXT = "screen_context"
 
         const val SCRIPT_LATIN = 0
         const val SCRIPT_CHINESE = 1
@@ -92,6 +95,16 @@ data class TranslateSettings(
         /** "Dịch tiếng lóng": slang and platform jargon translated by their meaning ([TranslateEngine.SLANG_RULES]). On unless turned off. */
         fun slang(context: Context): Boolean = prefs(context).getBoolean(KEY_SLANG, true)
         fun setSlang(context: Context, value: Boolean) = prefs(context).edit().putBoolean(KEY_SLANG, value).apply()
+        /** "Dịch câu": the user's note about the situation ([TextTranslate.prompt]), kept between uses. */
+        fun textContext(context: Context): String = prefs(context).getString(KEY_TEXT_CONTEXT, "").orEmpty()
+        fun setTextContext(context: Context, value: String) = prefs(context).edit().putString(KEY_TEXT_CONTEXT, value).apply()
+        /** "Dịch câu": the language chosen to translate into (one of [TextTranslate.TARGETS]). */
+        /** "Dịch AI": the user's note about what is on the screen ([TranslateEngine.withNote]), kept between uses. */
+        fun screenContext(context: Context): String = prefs(context).getString(KEY_SCREEN_CONTEXT, "").orEmpty()
+        fun setScreenContext(context: Context, value: String) = prefs(context).edit().putString(KEY_SCREEN_CONTEXT, value).apply()
+
+        fun textTarget(context: Context): Language = TextTranslate.targetByCode(prefs(context).getString(KEY_TEXT_TARGET, null))
+        fun setTextTarget(context: Context, code: String) = prefs(context).edit().putString(KEY_TEXT_TARGET, code).apply()
         fun setTarget(context: Context, code: String) = prefs(context).edit().putString(KEY_TARGET, code).apply()
         fun setTargetCustom(context: Context, text: String) = prefs(context).edit().putString(KEY_TARGET_CUSTOM, text).apply()
         fun targetCustom(context: Context): String = prefs(context).getString(KEY_TARGET_CUSTOM, "").orEmpty()

@@ -330,7 +330,7 @@ internal fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect
             .background(c.surface3)
             .padding(4.dp)
             .selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (options.size >= 5) 2.dp else 4.dp),
     ) {
         options.forEach { (value, label) ->
             val isSelected = value == selected
@@ -346,9 +346,12 @@ internal fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect
                 Box(contentAlignment = Alignment.Center) {
                     Text(
                         label,
-                        style = MaterialTheme.typography.labelLarge,
+                        // Five options side by side: a size down, so two-word labels stay on one line.
+                        style = MaterialTheme.typography.labelLarge.let { if (options.size >= 5) it.copy(fontSize = 12.5.sp) else it },
                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                         color = if (isSelected) c.ink else c.ink2,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
             }

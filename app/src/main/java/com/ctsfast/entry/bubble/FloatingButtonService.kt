@@ -490,6 +490,7 @@ class FloatingButtonService : Service() {
             BubbleSettings.ACTION_CTS -> openCts()
             BubbleSettings.ACTION_GEMINI -> openGemini()
             BubbleSettings.ACTION_TRANSLATE -> ScreenTranslate.start(this)
+            BubbleSettings.ACTION_TEXT -> com.ctsfast.translate.TextTranslate.start(this)
             else -> openSettings()
         }
     }

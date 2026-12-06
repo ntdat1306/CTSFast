@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Bubble action "CTS": a search ring in four colours, with its handle. Drawn for this app. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path android:pathData="M4,11 A7,7 0 0 1 11,4" android:strokeColor="#4285F4" android:strokeWidth="2.6" />
+    <path android:pathData="M11,4 A7,7 0 0 1 18,11" android:strokeColor="#EA4335" android:strokeWidth="2.6" />
+    <path android:pathData="M18,11 A7,7 0 0 1 11,18" android:strokeColor="#FBBC04" android:strokeWidth="2.6" />
+    <path android:pathData="M11,18 A7,7 0 0 1 4,11" android:strokeColor="#34A853" android:strokeWidth="2.6" />
+    <path android:pathData="M16.4,16.4 L20.6,20.6" android:strokeColor="#4285F4" android:strokeWidth="2.6" android:strokeLineCap="round" />
+</vector>

@@ -4,4 +4,12 @@
         <!-- Halo screen background, so the window shows no flash before Compose draws. -->
         <item name="android:windowBackground">@color/halo_bg</item>
     </style>
+    <!-- "Dịch câu": a sheet over the app in use, which stays visible behind it. -->
+    <style name="Theme.CTSFast.Sheet" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <!-- The bottom sheet dims what is behind it, and slides in and out, itself. -->
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
 </resources>

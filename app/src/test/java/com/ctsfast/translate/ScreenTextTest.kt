@@ -38,5 +38,7 @@ class ScreenTextTest {
         assertFalse(ScreenReader.untranslatable("Wi-Fi"))
         assertFalse(ScreenReader.untranslatable("Visit example.com for more"))
         assertFalse(ScreenReader.untranslatable("今日は"))
+        // A big "7" read as "/" does not make a price line an address.
+        assertFalse(ScreenReader.untranslatable("平台加补后¥/2.74起"))
     }
 }

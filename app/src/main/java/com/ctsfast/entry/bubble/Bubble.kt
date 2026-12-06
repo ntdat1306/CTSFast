@@ -140,12 +140,15 @@ data class BubbleSettings(
         const val ACTION_TRANSLATE = 2
         /** Opens Circle to Search (hiding the button from its screenshot first, if set). */
         const val ACTION_CTS = 3
+        /** Opens "Dịch câu": a typed sentence translated with AI into a chosen language. */
+        const val ACTION_TEXT = 4
         const val DEFAULT_TAP_ACTION = ACTION_CTS
         const val DEFAULT_LONG_PRESS = ACTION_SETTINGS
         /** The actions in Settings order, with their short names. */
         val ACTIONS: List<Pair<Int, String>> = listOf(
             ACTION_CTS to "CTS",
             ACTION_TRANSLATE to "Dịch AI",
+            ACTION_TEXT to "Dịch câu",
             ACTION_GEMINI to "Gemini",
             ACTION_SETTINGS to "Cài đặt",
         )
@@ -154,6 +157,7 @@ data class BubbleSettings(
         fun actionVerb(action: Int): String = when (action) {
             ACTION_CTS -> "mở CTS"
             ACTION_TRANSLATE -> "dịch màn hình"
+            ACTION_TEXT -> "dịch câu"
             ACTION_GEMINI -> "Gemini"
             else -> "cài đặt"
         }

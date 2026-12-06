@@ -77,6 +77,8 @@ class ScreenTranslator(private val source: CaptureSource) {
         runStart = SystemClock.uptimeMillis()
         restarts = 0
         restless = false
+        armed = keepArmed
+        keepArmed = false
         clearWatch()
         // Out of the screenshot and the text first; if it is not running, straight on.
         if (!FloatingButtonService.hideForTranslation { capture(gen, settings) }) capture(gen, settings)
@@ -345,7 +347,7 @@ class ScreenTranslator(private val source: CaptureSource) {
                 Log.i(TAG, "translate: +${SystemClock.uptimeMillis() - runStart}ms ${words.size} words to choose from")
                 ui.onTranslateText = { texts, done ->
                     worker.execute {
-                        val translated = runCatching { engine.translate(texts, settings.provider, settings.target, settings.prompt) }
+                        val translated = runCatching { engine.translate(texts, settings.provider, settings.target, prompt(settings)) }
                         main.post { if (gen == generation) done(translated) }
                     }
                 }
@@ -423,6 +425,16 @@ class ScreenTranslator(private val source: CaptureSource) {
     private fun translate(gen: Int, settings: TranslateSettings, found: List<ScreenBlock>, shot: Bitmap?) {
         if (gen != generation) return
         val ui = showOverlay()
+        // Nothing goes to the AI until the user taps "Dịch" in the bar: the text is read, and waits.
+        if (!armed && found.any { !ScreenReader.untranslatable(it.text) }) {
+            val waiting = found.filterNot { ScreenReader.untranslatable(it.text) }
+            ui.onTranslateAll = {
+                armed = true
+                translate(gen, settings, found, shot)
+            }
+            ui.showReady(waiting, "${settings.provider.preset.label} · sang ${settings.target.label} · ${waiting.size} đoạn chữ", TranslateSettings.overlayStyle(context))
+            return
+        }
         // Addresses, emails and the like stay as they are: nothing to translate, nothing to send.
         val blocks = found.filterNot { ScreenReader.untranslatable(it.text) }
         if (blocks.isEmpty()) {
@@ -430,10 +442,11 @@ class ScreenTranslator(private val source: CaptureSource) {
             return
         }
         val label = settings.provider.preset.label
-        if (ui.isShowing) ui.updateLoading(blocks, "Đang dịch · $label") else ui.showLoading(blocks, "Đang dịch · $label")
+        // Shown already when "Dịch" was tapped (its bar steps aside) or the screen changed under a translation.
+        ui.showLoading(blocks, "Đang dịch · $label")
         val t0 = SystemClock.uptimeMillis()
         worker.execute {
-            val result = runCatching { engine.translate(blocks.map { it.text }, settings.provider, settings.target, settings.prompt) }
+            val result = runCatching { engine.translate(blocks.map { it.text }, settings.provider, settings.target, prompt(settings)) }
             val ms = SystemClock.uptimeMillis() - t0
             main.post {
                 if (gen != generation || overlay?.isShowing != true) return@post
@@ -468,9 +481,18 @@ class ScreenTranslator(private val source: CaptureSource) {
         }.also {
             overlay = it
             it.onSwitchMode = ::switchMode
+            it.onNoteChanged = ::noteChanged
             it.barFolded = foldBarNext
             foldBarNext = false
         }
+
+    /**
+     * The user tapped "Dịch" for this translation: the screen read again under it (it changed, or
+     * another way to show was picked and "Ghi đè" came back) is translated without asking again.
+     */
+    private var armed = false
+    /** [armed] survives the overlay a mode switch replaces. */
+    private var keepArmed = false
 
     /** The next overlay starts with its bar folded: the one a mode switch replaced had it folded. */
     private var foldBarNext = false
@@ -484,6 +506,24 @@ class ScreenTranslator(private val source: CaptureSource) {
     private fun switchMode(display: Int) {
         TranslateSettings.setDisplay(context, display)
         foldBarNext = overlay?.barFolded == true
+        keepArmed = armed
+        overlay?.close()
+        main.post { run() }
+    }
+
+    /** The instructions with the note about the situation as it is now (it is edited in the bar). */
+    private fun prompt(settings: TranslateSettings): String =
+        TranslateEngine.withNote(settings.prompt + TranslateEngine.OCR_NOTE, TranslateSettings.screenContext(context))
+
+    /**
+     * The note about the situation changed: a translation that shows was made without it, so the
+     * screen is translated again. Nothing translated yet (waiting for "Dịch", or for a choice):
+     * the next request carries the note anyway.
+     */
+    private fun noteChanged() {
+        if (!armed || overlay?.isShowing != true) return
+        foldBarNext = overlay?.barFolded == true
+        keepArmed = true
         overlay?.close()
         main.post { run() }
     }

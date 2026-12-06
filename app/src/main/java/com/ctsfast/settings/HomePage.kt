@@ -111,6 +111,7 @@ private fun BubbleCard(bubble: BubbleSettings, power: BubblePower, onTestTrigger
             when (bubble.tapAction) {
                 BubbleSettings.ACTION_CTS -> "Chạm bong bóng để mở Circle to Search ở bất kỳ đâu."
                 BubbleSettings.ACTION_TRANSLATE -> "Chạm bong bóng để dịch màn hình bằng AI."
+                BubbleSettings.ACTION_TEXT -> "Chạm bong bóng để dịch một câu bằng AI."
                 BubbleSettings.ACTION_GEMINI -> "Chạm bong bóng để mở Gemini."
                 else -> "Chạm bong bóng để mở cài đặt."
             } + " Giữ: ${BubbleSettings.actionVerb(bubble.longPress)}. Kéo xuống dấu X để tắt.",
