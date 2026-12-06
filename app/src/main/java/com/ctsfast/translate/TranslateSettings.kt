@@ -13,6 +13,12 @@ data class TranslateSettings(
     val provider: ProviderConfig,
     val target: Language,
     val ocrScript: Int,
+    /**
+     * The system prompt's template as it is sent, with {{language}} for the target: the user's
+     * instructions ([TranslateEngine.DEFAULT_PROMPT] unless rewritten), then the slang rules while
+     * "Dịch tiếng lóng" is on.
+     */
+    val prompt: String = TranslateEngine.DEFAULT_PROMPT,
 ) {
     companion object {
         private const val FILE = "translate"
@@ -30,6 +36,8 @@ data class TranslateSettings(
         private const val KEY_CUSTOM_HEADERS = "custom_headers"
         private const val KEY_CUSTOM_BODY = "custom_body"
         private const val KEY_CUSTOM_PATH = "custom_path"
+        private const val KEY_PROMPT = "system_prompt"
+        private const val KEY_SLANG = "slang"
 
         const val SCRIPT_LATIN = 0
         const val SCRIPT_CHINESE = 1
@@ -50,6 +58,7 @@ data class TranslateSettings(
                 provider = providerConfig(p, Providers.byId(p.getString(KEY_PROVIDER, null))),
                 target = target(p),
                 ocrScript = p.getInt(KEY_OCR_SCRIPT, SCRIPT_AUTO).takeIf { it == SCRIPT_LATIN || it == SCRIPT_CHINESE || it == SCRIPT_AUTO } ?: SCRIPT_AUTO,
+                prompt = TranslateEngine.withSlang(prompt(context), slang(context)),
             )
         }
 
@@ -71,6 +80,18 @@ data class TranslateSettings(
         fun setCustomHeaders(context: Context, value: String) = prefs(context).edit().putString(KEY_CUSTOM_HEADERS, value).apply()
         fun setCustomBody(context: Context, value: String) = prefs(context).edit().putString(KEY_CUSTOM_BODY, value).apply()
         fun setCustomPath(context: Context, value: String) = prefs(context).edit().putString(KEY_CUSTOM_PATH, value).apply()
+
+        /** The system prompt's template the user wrote, or the default when there is none (or it is blank). */
+        fun prompt(context: Context): String =
+            prefs(context).getString(KEY_PROMPT, null)?.takeIf { it.isNotBlank() } ?: TranslateEngine.DEFAULT_PROMPT
+
+        /** Saves the template; the default itself (or nothing) is saved as no template, so later defaults apply. */
+        fun setPrompt(context: Context, value: String) = prefs(context).edit().apply {
+            if (value.isBlank() || value == TranslateEngine.DEFAULT_PROMPT) remove(KEY_PROMPT) else putString(KEY_PROMPT, value)
+        }.apply()
+        /** "Dịch tiếng lóng": slang and platform jargon translated by their meaning ([TranslateEngine.SLANG_RULES]). On unless turned off. */
+        fun slang(context: Context): Boolean = prefs(context).getBoolean(KEY_SLANG, true)
+        fun setSlang(context: Context, value: Boolean) = prefs(context).edit().putBoolean(KEY_SLANG, value).apply()
         fun setTarget(context: Context, code: String) = prefs(context).edit().putString(KEY_TARGET, code).apply()
         fun setTargetCustom(context: Context, text: String) = prefs(context).edit().putString(KEY_TARGET_CUSTOM, text).apply()
         fun targetCustom(context: Context): String = prefs(context).getString(KEY_TARGET_CUSTOM, "").orEmpty()

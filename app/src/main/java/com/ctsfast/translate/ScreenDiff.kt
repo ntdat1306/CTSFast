@@ -40,7 +40,7 @@ object ScreenDiff {
      * pixels square, leaving out the top [skipTop] and bottom [skipBottom] pixels (the status and
      * navigation bars: a clock, notifications) and the [exclude]d areas.
      */
-    fun compare(
+    inline fun compare(
         width: Int,
         height: Int,
         a: (Int, Int) -> Int,
@@ -69,14 +69,19 @@ object ScreenDiff {
                 // cell's average over a 4 x 4 grid: thin strokes of text that moved are often
                 // missed by single points, never by the amount of ink in the cell.
                 val q = size / 4
-                val points = listOf(cx to cy, cx - q to cy - q, cx + q to cy - q, cx - q to cy + q, cx + q to cy + q)
-                changed[i] = points.any { (x, y) -> differs(a(x, y), b(x, y)) } || inkDiffers(a, b, left, top, size)
+                changed[i] = differs(a(cx, cy), b(cx, cy)) ||
+                    differs(a(cx - q, cy - q), b(cx - q, cy - q)) ||
+                    differs(a(cx + q, cy - q), b(cx + q, cy - q)) ||
+                    differs(a(cx - q, cy + q), b(cx - q, cy + q)) ||
+                    differs(a(cx + q, cy + q), b(cx + q, cy + q)) ||
+                    inkDiffers(a, b, left, top, size)
             }
         }
         return Diff(changed, eligible)
     }
 
-    private fun inkDiffers(a: (Int, Int) -> Int, b: (Int, Int) -> Int, left: Int, top: Int, size: Int): Boolean {
+    @PublishedApi
+    internal inline fun inkDiffers(a: (Int, Int) -> Int, b: (Int, Int) -> Int, left: Int, top: Int, size: Int): Boolean {
         var sa = 0
         var sb = 0
         val step = size / 4
@@ -91,9 +96,11 @@ object ScreenDiff {
         return abs(sa - sb) / 16 > INK_TOLERANCE
     }
 
-    private fun brightness(p: Int) = ((p shr 16 and 0xFF) + (p shr 8 and 0xFF) + (p and 0xFF)) / 3
+    @PublishedApi
+    internal fun brightness(p: Int) = ((p shr 16 and 0xFF) + (p shr 8 and 0xFF) + (p and 0xFF)) / 3
 
-    private fun differs(p: Int, q: Int): Boolean {
+    @PublishedApi
+    internal fun differs(p: Int, q: Int): Boolean {
         val dr = abs((p shr 16 and 0xFF) - (q shr 16 and 0xFF))
         val dg = abs((p shr 8 and 0xFF) - (q shr 8 and 0xFF))
         val db = abs((p and 0xFF) - (q and 0xFF))

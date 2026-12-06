@@ -75,7 +75,7 @@ internal fun LookSection() {
                 } else if (region) {
                     "Chỉ dịch vùng bạn khoanh: kéo để vẽ một khung (kéo các góc để chỉnh), chữ trong khung được dịch khi bấm Dịch. Chưa khoanh thì chưa gửi gì đi."
                 } else {
-                    "Mỗi đoạn chữ được phủ bằng bản dịch của nó, ngay tại chỗ. Chạm vào một bản dịch để xem lại chữ gốc."
+                    "Mỗi đoạn chữ được phủ bằng bản dịch của nó, ngay tại chỗ. Chạm vào một bản dịch để xem lại chữ gốc của nó; giữ tay trên màn hình để xem toàn bộ chữ gốc, thả ra là về bản dịch."
                 },
             )
             LookPreview(style)

@@ -53,7 +53,8 @@ import kotlin.math.roundToInt
  * One full-screen app overlay window (the "display over other apps" permission, above the app
  * in use). It takes focus, so Back closes it, and it closes itself when focus goes
  * elsewhere (Home, the notification shade, the screen turning off), so it never sits stale over
- * another app. Tapping a box shows its original; tapping anywhere else closes.
+ * another app. Tapping a box shows its original; holding anywhere shows the whole screen as it
+ * was, until the finger lifts.
  *
  * With [OverlayStyle.DISPLAY_SELECT] and [OverlayStyle.DISPLAY_REGION] nothing is translated at
  * first: the user picks text (like selecting text) or draws a region, and only that is translated,
@@ -91,7 +92,12 @@ class TranslateOverlay(
         set(value) {
             barCollapsed = value
         }
+    /** The context sheet (see [showContext]) while it is open. */
     private var panel: View? = null
+    private var contextField: View? = null
+    /** The bar's button to the context, with its count of lines. */
+    private val contextButton = LinearLayout(context)
+    private val contextCount = TextView(context)
     /** The card showing a chosen piece's translation. */
     private var card: View? = null
     private var caption = ""
@@ -253,14 +259,17 @@ class TranslateOverlay(
         val view = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = rounded(c.surface, 24 * density)
-            elevation = 10 * density
-            setPadding(dp(4), dp(6), dp(10), dp(6))
+            // Slim, as the phone's own text toolbar: words side by side, thin rules between.
+            background = rounded(c.surface, 18 * density)
+            elevation = 6 * density
+            setPadding(dp(2), dp(2), dp(2), dp(2))
             isClickable = true
         }
-        view.addView(pillButton("Dịch", accent = true) { translateChoice(view, listOf(text), bounds) })
-        view.addView(pillButton("Xem & sửa") { showReview(text, bounds) })
-        view.addView(pillButton("Sao chép") { copy(text) })
+        view.addView(tipAction("Dịch", accent = true) { translateChoice(view, listOf(text), bounds) })
+        view.addView(tipRule())
+        view.addView(tipAction("Lưu tạm") { addToContext(text) })
+        view.addView(tipRule())
+        view.addView(tipAction("Sao chép") { copy(text) })
         view.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
         val w = view.measuredWidth
         val h = view.measuredHeight
@@ -281,6 +290,26 @@ class TranslateOverlay(
         visualVersion++
     }
 
+    /** One of the choice toolbar's actions: a word, 36 dp tall; [accent] in the accent colour. */
+    private fun tipAction(text: String, accent: Boolean = false, onClick: () -> Unit) = TextView(context).apply {
+        this.text = text
+        typeface = if (accent) fontBold else font
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        setTextColor(if (accent) c.accent else c.ink)
+        gravity = Gravity.CENTER
+        includeFontPadding = false
+        setPadding(dp(12), 0, dp(12), 0)
+        background = pressable(Color.TRANSPARENT, 16 * density)
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36))
+        isClickable = true
+        setOnClickListener { onClick() }
+    }
+
+    private fun tipRule() = View(context).apply {
+        setBackgroundColor(c.line)
+        layoutParams = LinearLayout.LayoutParams(max(1, dp(1)), dp(16))
+    }
+
     private fun hideTooltip() {
         if (tooltip == null) return
         tooltip?.let { root.removeView(it) }
@@ -289,93 +318,298 @@ class TranslateOverlay(
     }
 
     /**
-     * "Xem & sửa": the chosen text in a sheet at the top (clear of the keyboard), to see what was
-     * picked and fix what was misread before it is translated. Each line is translated on its own
-     * (the card then shows each line's translation over it); the user decides where lines break.
+     * "Lưu tạm": the chosen text goes at the end of the context (a scratch pad kept
+     * while the app runs, through new choices, mode switches and later translations), and the
+     * choice is dropped so the next one can be picked.
      */
-    private fun showReview(chosenText: String, bounds: Rect) {
+    private fun addToContext(text: String) {
+        val piece = text.trim()
+        if (piece.isEmpty()) return
+        contextText = if (contextText.isBlank()) piece else contextText.trimEnd() + "\n" + piece
         hideTooltip()
-        panel?.let { root.removeView(it) }
-        visualVersion++
-        val sheet = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            background = rounded(c.surface, 24 * density)
-            elevation = 12 * density
-            setPadding(dp(18), dp(16), dp(12), dp(12))
-            isClickable = true
-        }
-        val title = TextView(context).apply {
-            typeface = fontBold
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            setTextColor(c.ink)
-        }
-        sheet.addView(title)
-        sheet.addView(
-            TextView(context).apply {
-                text = "Sửa chỗ nhận dạng sai hoặc bớt phần không cần. Mỗi dòng được dịch riêng, bản dịch hiện theo từng dòng tương ứng."
-                typeface = font
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                setTextColor(c.ink2)
-                setPadding(0, dp(4), dp(6), dp(10))
-            },
-        )
-        val field = NumberedField(context).apply {
-            setText(chosenText)
-            typeface = font
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            setTextColor(c.ink)
-            background = rounded(c.surface2, 14 * density)
-            setPadding(gutter + dp(8), dp(10), dp(12), dp(10))
-            gravity = Gravity.TOP or Gravity.START
-            minLines = 2
-            maxLines = 8
-            isVerticalScrollBarEnabled = true
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-        }
-        // The count follows the editing: each non-empty line is one piece to translate.
-        fun countLines() {
-            title.text = "Chữ đã chọn · ${reviewPieces(field.text)} dòng"
-        }
-        countLines()
-        field.addTextChangedListener(object : android.text.TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
-            override fun afterTextChanged(s: android.text.Editable?) = countLines()
-        })
-        sheet.addView(field, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
-        val buttons = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.END
-        }
-        buttons.addView(pillButton("Huỷ") { closeReview(field) })
-        buttons.addView(
-            pillButton("Dịch", accent = true) {
-                // Each line the user leaves is translated on its own, so the translation has
-                // exactly those lines, in order.
-                val lines = field.text.toString().lines().map { it.trim() }.filter { it.isNotEmpty() }
-                if (lines.isEmpty()) return@pillButton
-                closeReview(field, restoreTooltip = false)
-                setStatus("Đang dịch…", spinner = true)
-                translateChoice(null, lines, bounds)
-            },
-        )
-        sheet.addView(buttons, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
-        root.addView(
-            sheet,
-            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP).apply {
-                leftMargin = dp(12)
-                rightMargin = dp(12)
-                topMargin = statusBarHeight() + dp(10)
-            },
-        )
-        panel = sheet
-        status.visibility = View.GONE
-        // Modal: nothing else on screen acts while it is open (the bar comes back on closing).
-        hideBar()
+        blocksView.clearSelection()
+        updateContextButton()
+        setStatus("Đã thêm vào ngữ cảnh · ${linesIn(contextText)} dòng", spinner = false)
+        status.postDelayed({
+            if (tooltip == null && card == null && panel == null && statusSpinner.visibility != View.VISIBLE) {
+                status.visibility = View.GONE
+                visualVersion++
+            }
+        }, HINT_MS)
+    }
+
+    /** The bar's context button: its count of lines, and hidden while the context is empty. */
+    private fun updateContextButton() {
+        val n = linesIn(contextText)
+        contextCount.text = n.toString()
+        contextCount.visibility = if (n > 0) View.VISIBLE else View.GONE
+        contextButton.contentDescription = if (n > 0) "Ngữ cảnh, $n dòng" else "Ngữ cảnh, trống"
     }
 
     /**
-     * The review's text field with each line's number in a gutter on the left (lines the screen
+     * A page over the whole screen (the context, its translation): [title] and ✕ at the top, the
+     * content in between, clear of the status and navigation bars and of the keyboard. It is the
+     * [panel]: modal, closed by ✕ or Back.
+     */
+    private fun fullPage(title: TextView): LinearLayout {
+        panel?.let { root.removeView(it) }
+        visualVersion++
+        val page = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(c.surface)
+            elevation = 12 * density
+            isClickable = true
+        }
+        fun pad(ime: Int) = page.setPadding(dp(18), statusBarHeight() + dp(8), dp(18), max(navBarHeight(), ime) + dp(12))
+        pad(0)
+        // The keyboard takes the bottom: the page's buttons stay above it.
+        page.setOnApplyWindowInsetsListener { _, insets ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) pad(insets.getInsets(android.view.WindowInsets.Type.ime()).bottom)
+            insets
+        }
+        val header = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        title.apply {
+            typeface = fontBold
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+            setTextColor(c.ink)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        header.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        header.addView(roundIconButton(R.drawable.ic_halo_close, description = "Đóng") { hideList() }, LinearLayout.LayoutParams(dp(40), dp(40)))
+        page.addView(header, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        root.addView(page, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        page.requestApplyInsets()
+        panel = page
+        hideTooltip()
+        status.visibility = View.GONE
+        // Modal: nothing else on screen acts while it is open (the bar comes back on closing).
+        hideBar()
+        return page
+    }
+
+    /** A row of buttons at the bottom of a [fullPage]. */
+    private fun pageButtons(page: LinearLayout, vararg views: View) {
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        views.forEach { row.addView(it) }
+        (row.getChildAt(0)?.layoutParams as? LinearLayout.LayoutParams)?.marginStart = 0
+        page.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
+    }
+
+    private fun spacer() = View(context).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) }
+
+    /**
+     * The context over the whole screen: to read it, fix what was misread, join or split lines,
+     * and translate it. Edits are kept as they are typed; each non-empty line is translated on
+     * its own, and the translation opens in its own page ([showContextResult]).
+     */
+    private fun showContext() {
+        card?.let { hideCard(restoreTooltip = false) }
+        val title = TextView(context)
+        val page = fullPage(title)
+        page.addView(
+            TextView(context).apply {
+                text = "Chữ bạn lưu tạm được giữ lại khi chọn vùng mới. Sửa tuỳ ý; mỗi dòng được dịch riêng, bản dịch hiện theo từng dòng."
+                typeface = font
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                setTextColor(c.ink2)
+                setPadding(0, dp(6), 0, dp(14))
+            },
+        )
+        val field = NumberedField(context).apply {
+            setText(contextText)
+            hint = "Chưa có gì. Chọn chữ trên màn hình rồi bấm \"Lưu tạm\"."
+            setHintTextColor(c.ink2)
+            typeface = font
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setTextColor(c.ink)
+            setLineSpacing(dp(2).toFloat(), 1f)
+            background = rounded(c.surface2, 16 * density)
+            setPadding(gutter + dp(8), dp(12), dp(12), dp(12))
+            gravity = Gravity.TOP or Gravity.START
+            isVerticalScrollBarEnabled = true
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        }
+        page.addView(field, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        val error = TextView(context).apply {
+            typeface = font
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextColor(c.danger)
+            setPadding(0, dp(10), 0, 0)
+            visibility = View.GONE
+        }
+        page.addView(error)
+        val clear = pillButton("Xoá hết") { field.setText("") }
+        lateinit var translate: TextView
+        var busy = false
+        translate = pillButton("Dịch", accent = true) {
+            // Each line the user leaves is translated on its own, so the translation has
+            // exactly those lines, in order.
+            val lines = field.text.toString().lines().map { it.trim() }.filter { it.isNotEmpty() }
+            val send = onTranslateText
+            if (lines.isEmpty() || busy || send == null) return@pillButton
+            busy = true
+            error.visibility = View.GONE
+            translate.text = "Đang dịch…"
+            context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(field.windowToken, 0)
+            send(lines) { result ->
+                if (!attached || panel !== page) return@send
+                busy = false
+                translate.text = "Dịch"
+                result.onSuccess { translations ->
+                    showContextResult(lines.mapIndexed { i, s -> (translations.getOrNull(i)?.trim()?.takeIf { it.isNotEmpty() } ?: s) to s })
+                }.onFailure { e ->
+                    error.text = (e as? TranslateException)?.userMessage ?: e.message ?: "Không dịch được"
+                    error.visibility = View.VISIBLE
+                }
+            }
+        }
+        // The count, the context and the buttons follow the editing.
+        fun edited() {
+            contextText = field.text.toString()
+            val n = linesIn(field.text)
+            title.text = if (n > 0) "Ngữ cảnh · $n dòng" else "Ngữ cảnh"
+            clear.visibility = if (field.text.isNullOrEmpty()) View.INVISIBLE else View.VISIBLE
+            translate.alpha = if (n > 0) 1f else 0.4f
+            updateContextButton()
+        }
+        edited()
+        field.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: android.text.Editable?) = edited()
+        })
+        // "Xoá hết" on its own at the left, away from "Dịch".
+        pageButtons(page, clear, spacer(), translate)
+        contextField = field
+    }
+
+    /**
+     * The context's translation over the whole screen: one card a line, numbered, its translation
+     * first and large, its original under a rule, small and muted (hidden with "Ẩn chữ gốc"), and
+     * a copy button of its own.
+     */
+    private fun showContextResult(pairs: List<Pair<String, String>>) {
+        val page = fullPage(TextView(context).apply { text = "Bản dịch" })
+        val originals = ArrayList<View>()
+        var showOriginals = true
+        // Under the title: how many lines, and whether the originals show.
+        val info = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        info.addView(
+            TextView(context).apply {
+                text = "${pairs.size} dòng · chạm giữ để chọn chữ"
+                typeface = font
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                setTextColor(c.ink2)
+            },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+        )
+        lateinit var toggle: TextView
+        toggle = pillButton("Ẩn chữ gốc") {
+            showOriginals = !showOriginals
+            originals.forEach { it.visibility = if (showOriginals) View.VISIBLE else View.GONE }
+            toggle.text = if (showOriginals) "Ẩn chữ gốc" else "Hiện chữ gốc"
+        }.apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            minHeight = dp(32)
+            setPadding(dp(12), 0, dp(12), 0)
+        }
+        info.addView(toggle, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32)))
+        page.addView(info, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4); bottomMargin = dp(12) })
+
+        val list = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 0, 0, dp(8))
+        }
+        pairs.forEachIndexed { i, (translation, original) ->
+            // One row: the line's number, its texts, its copy button.
+            val cardView = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                background = rounded(c.surface2, 18 * density)
+                setPadding(dp(14), dp(14), dp(6), dp(14))
+            }
+            val body = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+            cardView.addView(
+                TextView(context).apply {
+                    text = (i + 1).toString()
+                    typeface = fontBold
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    setTextColor(c.onAccent)
+                    gravity = Gravity.CENTER
+                    includeFontPadding = false
+                    background = rounded(c.accent, 12 * density)
+                },
+                LinearLayout.LayoutParams(dp(24), dp(24)).apply { topMargin = dp(1); marginEnd = dp(12) },
+            )
+            cardView.addView(body, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            val copyButton =
+                ImageView(context).apply {
+                    setImageDrawable(context.getDrawable(R.drawable.ic_halo_copy)?.mutate()?.apply { setTint(c.ink2) })
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    setPadding(dp(8), dp(8), dp(8), dp(8))
+                    background = pressable(Color.TRANSPARENT, 18 * density)
+                    contentDescription = "Sao chép bản dịch dòng ${i + 1}"
+                    isClickable = true
+                    setOnClickListener { copy(translation) }
+                }
+            cardView.addView(copyButton, LinearLayout.LayoutParams(dp(36), dp(36)).apply { topMargin = -dp(6); marginStart = dp(2) })
+            body.addView(
+                TextView(context).apply {
+                    text = translation
+                    typeface = font
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+                    setTextColor(c.ink)
+                    setTextIsSelectable(true)
+                    setLineSpacing(0f, 1.15f)
+                },
+            )
+            // The original, set apart: a rule, a small label, the text in grey.
+            val orig = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+            orig.addView(View(context).apply { setBackgroundColor(c.line) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, max(1, dp(1))).apply { topMargin = dp(12) })
+            orig.addView(
+                TextView(context).apply {
+                    text = "CHỮ GỐC"
+                    typeface = fontBold
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+                    letterSpacing = 0.08f
+                    setTextColor(c.ink2)
+                    setPadding(0, dp(10), 0, dp(2))
+                },
+            )
+            orig.addView(
+                TextView(context).apply {
+                    text = original
+                    typeface = font
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                    setTextColor(c.ink2)
+                    setTextIsSelectable(true)
+                    setLineSpacing(0f, 1.1f)
+                },
+            )
+            originals += orig
+            body.addView(orig)
+            list.addView(cardView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { if (i > 0) topMargin = dp(10) })
+        }
+        page.addView(ScrollView(context).apply { addView(list); isVerticalScrollBarEnabled = false }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        pageButtons(
+            page,
+            pillButton("Sửa ngữ cảnh") { showContext() },
+            spacer(),
+            pillButton("Sao chép tất cả", accent = true) { copy(pairs.joinToString("\n") { it.first }) },
+        )
+    }
+
+    /**
+     * The context's text field with each line's number in a gutter on the left (lines the screen
      * wraps keep one number; empty lines get none, they are not translated).
      */
     @SuppressLint("ViewConstructor", "AppCompatCustomView")
@@ -409,16 +643,10 @@ class TranslateOverlay(
     }
 
     /** The lines that will be translated: the non-empty ones. */
-    private fun reviewPieces(text: CharSequence?): Int = text?.lines()?.count { it.isNotBlank() } ?: 0
-
-    /** Closes the review sheet; cancelled ([restoreTooltip]), the choice's bubble comes back. */
-    private fun closeReview(field: View, restoreTooltip: Boolean = true) {
-        context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(field.windowToken, 0)
-        hideList(restoreTooltip)
-    }
+    private fun linesIn(text: CharSequence?): Int = text?.lines()?.count { it.isNotBlank() } ?: 0
 
     /**
-     * "Dịch": the bubble (or, from the review, the status pill) shows it is working, then the
+     * "Dịch": the bubble shows it is working, then the
      * translation opens in a card.
      */
     private fun translateChoice(view: LinearLayout?, segments: List<String>, bounds: Rect) {
@@ -432,19 +660,20 @@ class TranslateOverlay(
             return
         }
         view.removeAllViews()
-        view.setPadding(dp(14), dp(10), dp(16), dp(10))
+        view.setPadding(dp(12), 0, dp(14), 0)
+        view.minimumHeight = dp(40)
         view.addView(
             ProgressBar(context, null, android.R.attr.progressBarStyleSmall).apply {
                 indeterminateTintList = android.content.res.ColorStateList.valueOf(c.accent)
             },
-            LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginEnd = dp(10) },
+            LinearLayout.LayoutParams(dp(16), dp(16)).apply { marginEnd = dp(8) },
         )
         view.addView(
             TextView(context).apply {
                 this.text = "Đang dịch…"
                 typeface = font
                 setTextColor(c.ink)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             },
         )
         translate(segments) { result ->
@@ -483,6 +712,7 @@ class TranslateOverlay(
         if (!attached) return
         attached = false
         blocksView.stopPulse()
+        runCatching { context.unregisterReceiver(leaving) }
         runCatching { wm.removeView(root) }
         onClosed()
     }
@@ -509,6 +739,27 @@ class TranslateOverlay(
         hadFocus = false
         wm.addView(root, params)
         attached = true
+        val filter = android.content.IntentFilter(android.content.Intent.ACTION_CLOSE_SYSTEM_DIALOGS)
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.registerReceiver(leaving, filter, Context.RECEIVER_EXPORTED)
+            } else {
+                context.registerReceiver(leaving, filter)
+            }
+        }
+    }
+
+    /**
+     * Home or the recent apps: the overlay is above every app and keeps the focus, so it would stay
+     * over the launcher and the app cards until the watch for a changed screen caught up, a second
+     * or two later. Android tells everyone when either is opened; the translation closes right then.
+     */
+    private val leaving = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: Context?, intent: android.content.Intent?) {
+            val reason = intent?.getStringExtra("reason")
+            android.util.Log.i("CTSFast", "translate: system dialogs closing ($reason)")
+            if (reason == "homekey" || reason == "recentapps") close()
+        }
     }
 
     // ---- Status pill (loading, errors) ---------------------------------------------------------
@@ -588,6 +839,7 @@ class TranslateOverlay(
             barCollapsed = true
             revealBar()
         }
+        row.addView(buildContextButton(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)).apply { marginEnd = dp(6) })
         row.addView(fold, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(6) })
         row.addView(roundIconButton(R.drawable.ic_halo_close, description = "Đóng bản dịch") { close() }, LinearLayout.LayoutParams(dp(40), dp(40)))
         bar.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -781,6 +1033,44 @@ class TranslateOverlay(
         }
     }
 
+    /** "Ngữ cảnh" in the bar: the note icon, the word and, once something is in it, its count. */
+    private fun buildContextButton(): View = contextButton.apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        background = pressable(c.surface2, 20 * density)
+        setPadding(dp(10), 0, dp(12), 0)
+        isClickable = true
+        setOnClickListener { showContext() }
+        addView(
+            ImageView(context).apply {
+                setImageDrawable(context.getDrawable(R.drawable.ic_halo_notes)?.mutate()?.apply { setTint(c.ink) })
+                scaleType = ImageView.ScaleType.FIT_CENTER
+            },
+            LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(6) },
+        )
+        addView(
+            TextView(context).apply {
+                text = "Ngữ cảnh"
+                typeface = fontBold
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                setTextColor(c.ink)
+                maxLines = 1
+            },
+        )
+        contextCount.apply {
+            typeface = fontBold
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextColor(c.onAccent)
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            minWidth = dp(20)
+            setPadding(dp(5), 0, dp(5), 0)
+            background = rounded(c.accent, 10 * density)
+        }
+        addView(contextCount, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(20)).apply { marginStart = dp(6) })
+        updateContextButton()
+    }
+
     /** A round 40 dp button holding one of the Halo stroke icons (20 dp), [rotation] turned. */
     private fun roundIconButton(icon: Int, rotation: Float = 0f, description: String, onClick: () -> Unit): ImageView =
         ImageView(context).apply {
@@ -916,9 +1206,11 @@ class TranslateOverlay(
 
     // ---- Panel -----------------------------------------------------------------------------------
 
-    /** Closes the review sheet; a choice still on screen gets its bubble back ([restoreTooltip]). */
+    /** Closes the context sheet; a choice still on screen gets its bubble back ([restoreTooltip]). */
     private fun hideList(restoreTooltip: Boolean = true) {
         visualVersion++
+        contextField?.let { context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(it.windowToken, 0) }
+        contextField = null
         panel?.let { root.removeView(it) }
         panel = null
         revealBar(animate = false)
@@ -959,7 +1251,8 @@ class TranslateOverlay(
                 val hit = itemAt(e.x, e.y)
                 when {
                     hit == null && card != null -> hideCard()
-                    hit == null -> if (panel != null) hideList() else close()
+                    // Beside the translations: nothing. Only the bar's ✕ or Back closes the translation.
+                    hit == null -> Unit
                     else -> {
                         hit.showOriginal = !hit.showOriginal
                         invalidate()
@@ -967,8 +1260,12 @@ class TranslateOverlay(
                 }
                 return true
             }
+            // Held anywhere: the screen as it was, every translation out of the way, until the finger lifts.
             override fun onLongPress(e: MotionEvent) {
-                itemAt(e.x, e.y)?.let { copy(it.translation) }
+                if (items.isEmpty()) return
+                allOriginal = true
+                performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                invalidate()
             }
         })
 
@@ -999,14 +1296,19 @@ class TranslateOverlay(
 
         @SuppressLint("ClickableViewAccessibility")
         override fun onTouchEvent(event: MotionEvent): Boolean {
-            // The review sheet ("Xem & sửa") is open: a touch beside it does nothing (the choice
+            // The context sheet is open: a touch beside it does nothing (the choice
             // under it stays); only its own buttons or Back close it.
             if (panel != null) return true
             if (choosing) {
                 chooseTouch(event)
                 return true
             }
-            return gestures.onTouchEvent(event)
+            val handled = gestures.onTouchEvent(event)
+            if (allOriginal && (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL)) {
+                allOriginal = false
+                invalidate()
+            }
+            return handled
         }
 
         // ---- Choosing what to translate ("Chọn để dịch") ----
@@ -1379,8 +1681,8 @@ class TranslateOverlay(
                     textPaint.color = item.fg
                     canvas.save()
                     val pad = BOX_PAD * density
-                    val dy = ((item.box.height() - 2 * pad - layout.height) / 2f).coerceAtLeast(0f)
-                    canvas.translate(item.box.left + pad, item.box.top + pad + dy)
+                    // Centred in the box's height: a fitted text may be as tall as the box.
+                    canvas.translate(item.box.left + pad, item.box.top + (item.box.height() - layout.height) / 2f)
                     layout.paint.color = item.fg
                     layout.draw(canvas)
                     canvas.restore()
@@ -1389,9 +1691,16 @@ class TranslateOverlay(
             canvas.restore()
         }
 
-        /** Fits every translation into its block: shrinks the text, then grows the box downwards if need be. */
+        /**
+         * Fits every translation into the place of its original: the box is the original's, and
+         * the text shrinks (wrapping where the box has the height) until it is inside. A single
+         * line that would have to shrink by more than a quarter (a tab, a button, a short label:
+         * two characters turned into two words) first widens its box to the right, into free room
+         * only (up to the screen's edge or short of the next box on the line), then shrinks on.
+         * What does not fit even at the smallest size ends in "…": a translation never spills
+         * over its neighbours.
+         */
         private fun layoutItems() {
-            val screenBottom = context.resources.displayMetrics.heightPixels.toFloat()
             val screenRight = context.resources.displayMetrics.widthPixels.toFloat()
             val pad = BOX_PAD * density
             val minSize = MIN_TEXT_SP * density * context.resources.configuration.fontScale.coerceAtMost(1.3f)
@@ -1405,56 +1714,70 @@ class TranslateOverlay(
                 // height is about the text size; an app's box has padding round its text.
                 var size = if (lines > 0) b.height().toFloat() / lines * 0.92f else min(b.height() * 0.72f, 17 * density)
                 size = size.coerceIn(minSize, maxSize)
-                // One line of text in a narrow box (a table cell, a short label) whose translation is
-                // longer: the box widens to the right, up to the screen's edge or the next box on the
-                // same line, rather than breaking the translation into a column of syllables.
+                val text = item.translation
+                val height = item.box.height()
                 val oneLine = if (lines > 0) lines == 1 else b.height() < size * 1.8f
-                if (oneLine) {
-                    val needed = TextPaint(textPaint).apply { textSize = size }.measureText(item.translation) + 2 * pad
+                var width = (item.box.width() - 2 * pad).roundToInt().coerceAtLeast(1)
+                var layout = makeLayout(text, size, width)
+                fun shrinkTo(floor: Float) {
+                    while (!fits(layout, text, height) && size > floor) {
+                        size = max(floor, size - max(0.5f * density, size * 0.05f))
+                        layout = makeLayout(text, size, width)
+                    }
+                }
+                shrinkTo(if (oneLine) max(minSize, size * ONE_LINE_SHRINK) else minSize)
+                if (!fits(layout, text, height) && oneLine) {
                     val next = items.filter { o ->
                         o !== item && o.block.bounds.left >= b.right - pad &&
                             minOf(o.block.bounds.bottom, b.bottom) - maxOf(o.block.bounds.top, b.top) > 0
-                    }.minOfOrNull { it.block.bounds.left.toFloat() - pad }
+                    }.minOfOrNull { it.block.bounds.left.toFloat() - BOX_GAP * density }
                     val limit = min(screenRight - EDGE_MARGIN * density, next ?: Float.MAX_VALUE)
-                    if (needed > item.box.width()) item.box.right = min(limit, max(item.box.right, item.box.left + needed))
-                }
-                val width = (item.box.width() - 2 * pad).roundToInt().coerceAtLeast(1)
-                // Recognised lines also own the gap above and below their letters, which a line of
-                // text needs: that much room is there, rather than a reason to shrink the text.
-                val height = max(item.box.height() - 2 * pad, if (lines > 0) lines * size * 1.3f else 0f)
-                val align = Layout.Alignment.ALIGN_NORMAL
-                var layout = makeLayout(item.translation, size, width, align)
-                while (layout.height > height && size > minSize) {
-                    size = max(minSize, size - max(0.5f * density, size * 0.07f))
-                    layout = makeLayout(item.translation, size, width, align)
-                }
-                val need = layout.height + 2 * pad
-                if (need > item.box.height()) {
-                    if (lines > 0) {
-                        // Around the recognised lines, as the original's line spacing was.
-                        val grow = (need - item.box.height()) / 2f
-                        item.box.top -= grow
-                        item.box.bottom += grow
-                    } else {
-                        item.box.bottom = min(screenBottom, item.box.top + need)
+                    val needed = TextPaint(textPaint).apply { textSize = size }.measureText(text) + 2 * pad + 1
+                    if (limit > item.box.right) {
+                        item.box.right = min(limit, max(item.box.right, item.box.left + needed))
+                        width = (item.box.width() - 2 * pad).roundToInt().coerceAtLeast(1)
+                        layout = makeLayout(text, size, width)
                     }
+                }
+                shrinkTo(minSize)
+                if (layout.height > height + 0.5f) {
+                    val perLine = layout.height.toFloat() / layout.lineCount.coerceAtLeast(1)
+                    layout = makeLayout(text, size, width, maxLines = (height / perLine).toInt().coerceAtLeast(1))
                 }
                 item.layout = layout
             }
             laidOut = true
         }
 
-        private fun makeLayout(text: String, size: Float, width: Int, align: Layout.Alignment): StaticLayout {
+        /** [layout] is inside a box [height] tall, with no word broken in two to get there. */
+        private fun fits(layout: StaticLayout, text: String, height: Float): Boolean {
+            if (layout.height > height + 0.5f) return false
+            for (i in 0 until layout.lineCount - 1) {
+                val end = layout.getLineEnd(i)
+                if (end in 1 until text.length && text[end - 1].isLetterOrDigit() && text[end].isLetterOrDigit() && !wraps(text[end - 1]) && !wraps(text[end])) return false
+            }
+            return true
+        }
+
+        /** Chinese, Japanese, Korean and Thai text has no spaces: a line may end between any two characters. */
+        private fun wraps(c: Char): Boolean = when (Character.UnicodeScript.of(c.code)) {
+            Character.UnicodeScript.HAN, Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA,
+            Character.UnicodeScript.HANGUL, Character.UnicodeScript.THAI -> true
+            else -> false
+        }
+
+        private fun makeLayout(text: String, size: Float, width: Int, maxLines: Int = 0): StaticLayout {
             val paint = TextPaint(textPaint).apply { textSize = size }
-            return StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
-                .setAlignment(align)
+            val builder = StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
+                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
                 .setLineSpacing(0f, 1f)
                 .setIncludePad(false)
-                .build()
+            if (maxLines > 0) builder.setMaxLines(maxLines).setEllipsize(android.text.TextUtils.TruncateAt.END)
+            return builder.build()
         }
     }
 
-    /** A floating action mode for the review field's selection: the menu as a row of pills over it. */
+    /** A floating action mode for the context field's selection: the menu as a row of pills over it. */
     private inner class SelectionBar(
         private val target: View,
         private val callback: android.view.ActionMode.Callback,
@@ -1498,7 +1821,7 @@ class TranslateOverlay(
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 background = rounded(c.surface, 10 * density)
-                // Above the review sheet (12 dp): a lower view would be drawn under it.
+                // Above the context sheet (12 dp): a lower view would be drawn under it.
                 elevation = 16 * density
                 clipToOutline = true
             }
@@ -1594,7 +1917,7 @@ class TranslateOverlay(
     @SuppressLint("ViewConstructor")
     private inner class Root(context: Context) : FrameLayout(context) {
         /**
-         * Text selection in the review field: Android shows its handles and its Cut / Copy /
+         * Text selection in the context field: Android shows its handles and its Cut / Copy /
          * Paste bar only through an action mode, which an overlay (no activity) does not have.
          * This one gives it: the system's own items, in a small bar over the selection.
          */
@@ -1609,12 +1932,12 @@ class TranslateOverlay(
             if (event.keyCode == KeyEvent.KEYCODE_BACK) {
                 if (event.action == KeyEvent.ACTION_UP) {
                     when {
+                        panel != null -> hideList()
                         card != null -> hideCard()
                         tooltip != null || blocksView.hasSelection() -> {
                             hideTooltip()
                             blocksView.clearSelection()
                         }
-                        panel != null -> hideList()
                         else -> close()
                     }
                 }
@@ -1707,12 +2030,21 @@ class TranslateOverlay(
         /** Where the user dragged the folded bar's button, from its corner (px), for the next ones too. */
         var toggleOffsetX = 0f
         var toggleOffsetY = 0f
+        /**
+         * The context: text the user added from their choices, one piece a line, kept while the
+         * app runs (through new choices, mode switches and later translations), not saved.
+         */
+        var contextText = ""
 
         const val BOX_RADIUS = 4f
         const val BOX_PAD = 2f
         /** A box widened for its translation stops this far from the screen's edge. */
         const val EDGE_MARGIN = 6f
-        const val MIN_TEXT_SP = 8.5f
+        const val MIN_TEXT_SP = 7f
+        /** A single line shrinks to this share of the original's size before its box may widen. */
+        const val ONE_LINE_SHRINK = 0.75f
+        /** Room left between a widened box and the next one on its line, in dp. */
+        const val BOX_GAP = 6f
         const val MAX_TEXT_SP = 30f
         /** "Khoanh vùng": the smallest region its corners can be dragged to (dp). */
         const val MIN_REGION_DP = 28f

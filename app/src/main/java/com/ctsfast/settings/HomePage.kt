@@ -124,7 +124,7 @@ private fun BubbleCard(bubble: BubbleSettings, power: BubblePower, onTestTrigger
                 contentPadding = PaddingValues(horizontal = 12.dp),
             ) {
                 Icon(painterResource(R.drawable.ic_halo_play), contentDescription = null, modifier = Modifier.size(18.dp))
-                Text("Thử mở CTS", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 8.dp))
+                Text("Mở thử", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 8.dp))
             }
             FilledTonalButton(
                 onClick = { onNavigate(SettingsPage.BUBBLE) },

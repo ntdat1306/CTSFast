@@ -55,6 +55,8 @@ class ScreenCaptureService : Service(), CaptureSource {
     /** The screenshot being waited for: its callback and the timeout that gives up. */
     private var pending: ((Bitmap?) -> Unit)? = null
     private val giveUp = Runnable { finishShot(null) }
+    /** A screenshot given back ([giveBack]), filled again by the next one instead of a new 10 MB bitmap a second. */
+    private var spare: Bitmap? = null
     /**
      * A 1 px, all but transparent window, changed while a frame is awaited: Android composes the
      * screen for the capture only when something on it changes, and a still screen gives none.
@@ -130,6 +132,8 @@ class ScreenCaptureService : Service(), CaptureSource {
         pending?.invoke(null)
         pending = null
         translator.release()
+        spare?.recycle()
+        spare = null
         runCatching { display?.release() }
         runCatching { reader?.close() }
         runCatching { projection?.stop() }
@@ -169,9 +173,17 @@ class ScreenCaptureService : Service(), CaptureSource {
                 val plane = image.planes[0]
                 val pixelStride = plane.pixelStride
                 val padding = plane.rowStride - pixelStride * image.width
-                val padded = Bitmap.createBitmap(image.width + padding / pixelStride, image.height, Bitmap.Config.ARGB_8888)
+                val paddedWidth = image.width + padding / pixelStride
+                val kept = spare
+                spare = null
+                val padded = if (kept != null && !kept.isRecycled && kept.width == paddedWidth && kept.height == image.height) {
+                    kept
+                } else {
+                    kept?.recycle()
+                    Bitmap.createBitmap(paddedWidth, image.height, Bitmap.Config.ARGB_8888)
+                }
                 padded.copyPixelsFromBuffer(plane.buffer)
-                if (padding == 0) padded else Bitmap.createBitmap(padded, 0, 0, image.width, image.height)
+                if (padding == 0) padded else Bitmap.createBitmap(padded, 0, 0, image.width, image.height).also { spare = padded }
             }.getOrNull()
             image.close()
             finishShot(shot)
@@ -180,6 +192,10 @@ class ScreenCaptureService : Service(), CaptureSource {
         kicks = 0
         main.post(nudge)
         main.postDelayed(giveUp, SHOT_TIMEOUT_MS)
+    }
+
+    override fun giveBack(bitmap: Bitmap) {
+        if (spare == null && !bitmap.isRecycled && bitmap.isMutable && instance === this) spare = bitmap else bitmap.recycle()
     }
 
     private fun drain(r: ImageReader) {

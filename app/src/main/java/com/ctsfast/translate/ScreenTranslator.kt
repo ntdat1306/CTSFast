@@ -7,6 +7,7 @@ import android.graphics.Rect
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import android.widget.Toast
@@ -26,6 +27,9 @@ interface CaptureSource {
 
     /** Takes a screenshot; [onDone] gets it on the main thread, or null when it could not. */
     fun screenshot(onDone: (Bitmap?) -> Unit)
+
+    /** A screenshot that is no longer needed: recycled, or kept to be filled by a later one. */
+    fun giveBack(bitmap: Bitmap) = bitmap.recycle()
 }
 
 /**
@@ -58,6 +62,9 @@ class ScreenTranslator(private val source: CaptureSource) {
     private var watchRef: Bitmap? = null
     private var watchVersion = -1
     private var animated: BooleanArray? = null
+    /** Comparisons in a row that found the screen still: after enough of them the watch slows down. */
+    private var calm = 0
+    private val power by lazy { context.getSystemService(PowerManager::class.java) }
 
     /** Translates the screen; a second call while the translation shows closes it. */
     fun run() {
@@ -82,6 +89,7 @@ class ScreenTranslator(private val source: CaptureSource) {
 
     fun release() {
         close()
+        dropPixels()
         worker.shutdownNow()
     }
 
@@ -117,16 +125,54 @@ class ScreenTranslator(private val source: CaptureSource) {
     private fun diff(a: Bitmap, b: Bitmap, exclude: List<Rect> = emptyList()): ScreenDiff.Diff? {
         if (a.width != b.width || a.height != b.height) return null
         val density = context.resources.displayMetrics.density
-        return ScreenDiff.compare(
-            a.width, a.height, a::getPixel, b::getPixel,
-            cell = (CELL_DP * density).toInt(),
-            skipTop = statusBarHeight(),
-            skipBottom = navBarHeight(),
-            exclude = exclude.map { r ->
-                val m = (8 * density).toInt()
-                ScreenDiff.Area(r.left - m, r.top - m, r.right + m, r.bottom + m)
-            },
-        )
+        val cell = (CELL_DP * density).toInt()
+        val top = statusBarHeight()
+        val bottom = navBarHeight()
+        val areas = exclude.map { r ->
+            val m = (8 * density).toInt()
+            ScreenDiff.Area(r.left - m, r.top - m, r.right + m, r.bottom + m)
+        }
+        val w = a.width
+        val pa = if (a === pixelsAOf && pixelsA != null) pixelsA else pixels(a, pixelsA)
+        val pb = pixels(b, pixelsB)
+        // Kept for the next comparison: the watch's reference frame is read once, not every second.
+        pixelsA = pa ?: pixelsA
+        pixelsAOf = if (pa != null && a === watchRef) a else null
+        pixelsB = pb ?: pixelsB
+        if (pa == null || pb == null) {
+            return ScreenDiff.compare(w, a.height, { x, y -> a.getPixel(x, y) }, { x, y -> b.getPixel(x, y) }, cell, top, bottom, areas)
+        }
+        return ScreenDiff.compare(w, a.height, { x, y -> pa[y * w + x] }, { x, y -> pb[y * w + x] }, cell, top, bottom, areas)
+    }
+
+    // Pixels of the two frames being compared, kept while a translation shows (see [pixels]).
+    private var pixelsA: IntArray? = null
+    private var pixelsB: IntArray? = null
+    /** The frame [pixelsA] holds, when it is the watch's reference. */
+    private var pixelsAOf: Bitmap? = null
+
+    /**
+     * All of [bitmap]'s pixels in one copy, into [reuse] when it fits: a comparison reads some
+     * twenty thousand of them, and a call per pixel (Bitmap.getPixel) took 15 to 30 ms a frame.
+     * They come as stored (red and blue swapped, which the comparison does not mind: it takes
+     * each channel's difference and the three's average). Null when it cannot be done this way.
+     */
+    private fun pixels(bitmap: Bitmap, reuse: IntArray?): IntArray? {
+        if (bitmap.config != Bitmap.Config.ARGB_8888 || bitmap.rowBytes != bitmap.width * 4) return null
+        val n = bitmap.width * bitmap.height
+        return try {
+            val out = if (reuse != null && reuse.size == n) reuse else IntArray(n)
+            bitmap.copyPixelsToBuffer(java.nio.IntBuffer.wrap(out))
+            out
+        } catch (e: OutOfMemoryError) {
+            null
+        }
+    }
+
+    private fun dropPixels() {
+        pixelsA = null
+        pixelsB = null
+        pixelsAOf = null
     }
 
     /**
@@ -194,8 +240,9 @@ class ScreenTranslator(private val source: CaptureSource) {
             clearWatch()
             return
         }
-        fun again() = main.postDelayed({ watchTick(gen) }, WATCH_EVERY_MS)
-        if (!ui.comparable) {
+        fun again() = main.postDelayed({ watchTick(gen) }, if (calm >= CALM_TICKS) WATCH_CALM_MS else WATCH_EVERY_MS)
+        // Screen off: nothing to see and no frame would come (each try would wait out its timeout).
+        if (!ui.comparable || !power.isInteractive) {
             clearWatch()
             again()
             return
@@ -203,11 +250,11 @@ class ScreenTranslator(private val source: CaptureSource) {
         val version = ui.visualVersion
         takeShot { frame ->
             if (gen != generation || overlay !== ui || !ui.isShowing) {
-                frame?.recycle()
+                frame?.let(source::giveBack)
                 return@takeShot
             }
             if (frame == null || ui.visualVersion != version || !ui.comparable) {
-                frame?.recycle()
+                frame?.let(source::giveBack)
                 clearWatch()
                 again()
                 return@takeShot
@@ -221,7 +268,7 @@ class ScreenTranslator(private val source: CaptureSource) {
                 return@takeShot
             }
             val d = diff(ref, frame, ui.controlRects())
-            frame.recycle()
+            source.giveBack(frame)
             if (d == null) {
                 clearWatch()
                 again()
@@ -241,15 +288,18 @@ class ScreenTranslator(private val source: CaptureSource) {
                 Toast.makeText(context, "Màn hình đã thay đổi nên bản dịch đã đóng", Toast.LENGTH_SHORT).show()
                 return@takeShot
             }
+            calm++
             again()
         }
     }
 
     private fun clearWatch() {
-        watchRef?.recycle()
+        watchRef?.let(source::giveBack)
         watchRef = null
         watchVersion = -1
         animated = null
+        calm = 0
+        pixelsAOf = null
     }
 
     /**
@@ -295,7 +345,7 @@ class ScreenTranslator(private val source: CaptureSource) {
                 Log.i(TAG, "translate: +${SystemClock.uptimeMillis() - runStart}ms ${words.size} words to choose from")
                 ui.onTranslateText = { texts, done ->
                     worker.execute {
-                        val translated = runCatching { engine.translate(texts, settings.provider, settings.target) }
+                        val translated = runCatching { engine.translate(texts, settings.provider, settings.target, settings.prompt) }
                         main.post { if (gen == generation) done(translated) }
                     }
                 }
@@ -383,7 +433,7 @@ class ScreenTranslator(private val source: CaptureSource) {
         if (ui.isShowing) ui.updateLoading(blocks, "Đang dịch · $label") else ui.showLoading(blocks, "Đang dịch · $label")
         val t0 = SystemClock.uptimeMillis()
         worker.execute {
-            val result = runCatching { engine.translate(blocks.map { it.text }, settings.provider, settings.target) }
+            val result = runCatching { engine.translate(blocks.map { it.text }, settings.provider, settings.target, settings.prompt) }
             val ms = SystemClock.uptimeMillis() - t0
             main.post {
                 if (gen != generation || overlay?.isShowing != true) return@post
@@ -413,6 +463,7 @@ class ScreenTranslator(private val source: CaptureSource) {
             overlay = null
             generation++
             clearWatch()
+            dropPixels()
             FloatingButtonService.restoreAfterTranslation()
         }.also {
             overlay = it
@@ -460,6 +511,9 @@ class ScreenTranslator(private val source: CaptureSource) {
         private const val CONCEAL_MS = 120L
         /** How often the screen under a shown translation is looked at. */
         private const val WATCH_EVERY_MS = 1000L
+        /** After [CALM_TICKS] looks in a row at a still screen (someone reading), it is looked at this often. */
+        private const val WATCH_CALM_MS = 2000L
+        private const val CALM_TICKS = 20
         /** Cells of the comparison, in dp. */
         private const val CELL_DP = 28
         /** Share of the screen that must differ to call it changed: before drawing, and under a drawn translation. */

@@ -62,6 +62,9 @@ import com.ctsfast.R
 import com.ctsfast.diagnostics.SystemChecks
 import com.ctsfast.entry.bubble.BubbleSettings
 import com.ctsfast.entry.bubble.QsTiles
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.navigationBarsPadding
+import com.ctsfast.translate.AiApi
 import com.ctsfast.translate.ApiFormat
 import com.ctsfast.translate.Languages
 import com.ctsfast.translate.Providers
@@ -84,6 +87,7 @@ internal fun LazyListScope.translatePage(refreshTick: Int) {
     item { ProviderSection() }
     item { QuotaSection(refreshTick) }
     item { LanguageSection() }
+    item { PromptSection() }
     item { LookSection() }
     item { SourceSection() }
     item { ModelsSection(refreshTick) }
@@ -301,11 +305,12 @@ private fun ProviderSection() {
                         testing = true
                         testResult = null
                         val config = TranslateSettings.providerConfig(prefs, preset)
-                        val target = TranslateSettings.load(context).target
+                        val settings = TranslateSettings.load(context)
+                        val target = settings.target
                         scope.launch {
                             val t0 = SystemClock.uptimeMillis()
                             val result = withContext(Dispatchers.IO) {
-                                runCatching { TranslateEngine().translate(TEST_TEXTS, config, target) }
+                                runCatching { TranslateEngine().translate(TEST_TEXTS, config, target, settings.prompt) }
                             }
                             val seconds = String.format(Locale("vi"), "%.1f", (SystemClock.uptimeMillis() - t0) / 1000f)
                             testResult = result.fold(
@@ -395,11 +400,12 @@ private fun GuideBody(
         GuideVariable("{{model}}", "URL · headers · body", "Tên model ở ô trên, ví dụ deepseek-chat.", mono)
         GuideVariable(
             "{{system}}", "body",
-            "Câu lệnh hệ thống app soạn sẵn: dịch sang ngôn ngữ đã chọn, trả về mảng JSON (xem nguyên văn bên dưới).", mono,
+            "Câu lệnh hệ thống: hướng dẫn dịch (sửa ở mục \"Câu lệnh gửi cho AI\") cộng quy tắc trả về mảng JSON cố định (xem nguyên văn bên dưới).", mono,
         )
         GuideVariable(
             "{{prompt}}", "body",
-            "Các đoạn chữ trên màn hình theo thứ tự đọc, là một mảng JSON viết thành chuỗi, ví dụ \"[\\\"Hello\\\",\\\"Settings\\\"]\".", mono,
+            "Tin nhắn gửi cho AI: các đoạn chữ trên màn hình theo thứ tự đọc, là một mảng JSON, ví dụ [\"Hello\",\"Settings\"], " +
+                "rồi tới một câu yêu cầu dịch cả mảng sang ngôn ngữ đích. App tự thêm câu này vì có nó ở cuối thì AI ít khi trả lại nguyên chữ gốc.", mono,
         )
         Text(
             "Trong body, đặt biến KHÔNG có ngoặc kép, ví dụ \"content\": {{prompt}}: app tự thêm ngoặc kép và xử lý ký tự " +
@@ -433,7 +439,7 @@ private fun GuideBody(
         TextButton(onClick = { onShowSystem(!showSystem) }, contentPadding = PaddingValues(0.dp)) {
             Text(if (showSystem) "Ẩn câu lệnh hệ thống" else "Xem câu lệnh hệ thống ({{system}})")
         }
-        if (showSystem) Text(TranslateEngine.systemPrompt(target), style = mono, color = c.ink)
+        if (showSystem) Text(TranslateEngine.systemPrompt(target, TranslateSettings.load(LocalContext.current).prompt), style = mono, color = c.ink)
     }
 }
 
@@ -492,6 +498,267 @@ private fun LanguageSection() {
                 )
             }
         }
+    }
+}
+
+/**
+ * "Câu lệnh gửi cho AI": the system prompt sent with every request (whatever the provider; in a
+ * custom body it is {{system}}). Its instructions are the user's to rewrite ({{language}} becomes
+ * the target language), saved as they are typed; the reply format the app needs comes after them,
+ * shown read-only ([TranslateEngine.FORMAT_RULES]).
+ */
+@Composable
+private fun PromptSection() {
+    val context = LocalContext.current
+    var prompt by remember { mutableStateOf(TranslateSettings.prompt(context)) }
+    val edited = prompt.isNotBlank() && prompt != TranslateEngine.DEFAULT_PROMPT
+    var open by remember { mutableStateOf(false) }
+    var sent by remember { mutableStateOf(false) }
+    var slang by remember { mutableStateOf(TranslateSettings.slang(context)) }
+    val c = Halo.colors
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Overline("Câu lệnh gửi cho AI", trailing = if (edited) "Đã sửa" else "Mặc định", trailingColor = if (edited) c.accent else c.ink2)
+        HaloCard(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SwitchRow(
+                title = "Dịch tiếng lóng",
+                subtitle = "Tiếng lóng, từ mạng và từ riêng của sàn mua bán được dịch theo nghĩa thật. " +
+                    "Ví dụ 宝贝 trên Taobao là \"sản phẩm\", không phải \"em bé\".",
+                checked = slang,
+                onChange = { slang = it; TranslateSettings.setSlang(context, it) },
+            )
+            androidx.compose.material3.HorizontalDivider(color = c.line)
+            FoldRow("Hướng dẫn dịch", "Chạm để xem và sửa câu lệnh", open) { open = !open }
+            if (open) PromptEditor(prompt, edited) { prompt = it; TranslateSettings.setPrompt(context, it) }
+            androidx.compose.material3.HorizontalDivider(color = c.line)
+            OpenRow("App gửi gì cho AI", "Xem giải thích và một yêu cầu mẫu") { sent = true }
+        }
+    }
+    if (sent) SentSheet(onClose = { sent = false }, onShowPrompt = { sent = false; open = true })
+}
+
+/** A row that opens and closes what is under it. */
+@Composable
+private fun FoldRow(title: String, closed: String, open: Boolean, onToggle: () -> Unit) {
+    val c = Halo.colors
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onToggle),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = c.ink)
+            Text(if (open) "Chạm để thu gọn" else closed, style = MaterialTheme.typography.bodySmall, color = c.ink2)
+        }
+        Icon(
+            painterResource(R.drawable.ic_halo_chevron),
+            contentDescription = if (open) "Thu gọn" else "Mở rộng",
+            tint = c.ink2,
+            modifier = Modifier.size(20.dp).rotate(if (open) 270f else 90f),
+        )
+    }
+}
+
+/** A row that opens something to read: a title, a line under it, a chevron. */
+@Composable
+private fun OpenRow(title: String, detail: String, onClick: () -> Unit) {
+    val c = Halo.colors
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = c.ink)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = c.ink2)
+        }
+        Icon(painterResource(R.drawable.ic_halo_chevron), contentDescription = null, tint = c.ink2, modifier = Modifier.size(20.dp).rotate(90f))
+    }
+}
+
+/** [SentExample] in a sheet over the page: read, then swiped away, with the page left where it was. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun SentSheet(onClose: () -> Unit, onShowPrompt: () -> Unit) {
+    val c = Halo.colors
+    androidx.compose.material3.ModalBottomSheet(
+        onDismissRequest = onClose,
+        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = c.surface,
+        dragHandle = { androidx.compose.material3.BottomSheetDefaults.DragHandle(color = c.line) },
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(androidx.compose.foundation.rememberScrollState())
+                .navigationBarsPadding()
+                .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("App gửi gì cho AI", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = c.ink)
+            SentExample(onShowPrompt)
+        }
+    }
+}
+
+/** A titled box on the second surface, as the notes of this section are. */
+@Composable
+private fun NoteBox(title: String, tag: String? = null, content: @Composable () -> Unit) {
+    val c = Halo.colors
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(c.surface2)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = c.ink, modifier = Modifier.weight(1f))
+            if (tag != null) Text(tag, style = MaterialTheme.typography.labelSmall, color = c.ink2)
+        }
+        content()
+    }
+}
+
+/** The snippets of the example in [SentExample], and what a model answers for them. */
+private val EXAMPLE_SNIPPETS = listOf("，三件套", "评价", "详情")
+private const val EXAMPLE_REPLY = "[\"，bộ ba món\",\"Đánh giá\",\"Chi tiết\"]"
+
+/**
+ * What goes to the AI for one translation, explained on an example: the two parts (the system
+ * prompt, the user's turn), the body as the chosen provider gets it, and the reply.
+ */
+@Composable
+private fun SentExample(onShowPrompt: () -> Unit) {
+    val settings = TranslateSettings.load(LocalContext.current)
+    val c = Halo.colors
+    val small = MaterialTheme.typography.bodySmall
+    val mono = small.copy(fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 17.sp)
+    val turn = TranslateEngine.userTurn(EXAMPLE_SNIPPETS, settings.target)
+    // The body as it is built for real, with the long system prompt named instead of written out.
+    val body = remember(settings.provider) {
+        runCatching {
+            val request = AiApi.build(settings.provider.copy(apiKey = "API_KEY"), "<Hướng dẫn dịch + Quy tắc trả về>", turn)
+            runCatching { org.json.JSONObject(request.body).toString(2).replace("\\/", "/") }.getOrDefault(request.body)
+        }.getOrNull()
+    }
+    Hint(
+        "Mỗi lần dịch, app gửi cho AI hai phần, nằm ở hai chỗ khác nhau trong cùng một yêu cầu. " +
+            "Ví dụ dưới đây: màn hình có ba đoạn chữ ${EXAMPLE_SNIPPETS.joinToString(", ") { "\"$it\"" }}.",
+    )
+    NoteBox("1. Lệnh hệ thống", "system") {
+        Text(
+            "Luật chung, lần nào cũng gửi y như nhau, giống bản mô tả công việc giao cho AI. Gồm các đoạn nối liền nhau:",
+            style = small, color = c.ink2,
+        )
+        Text(
+            "• Hướng dẫn dịch: nội dung ô \"Nội dung\", bạn sửa được.\n" +
+                "• Dịch tiếng lóng: thêm vào khi bật công tắc \"Dịch tiếng lóng\", không sửa được.\n" +
+                "• Quy tắc trả về: khung \"Quy tắc trả về · Cố định\" ngay bên dưới ô đó, không sửa được.",
+            style = small, color = c.ink,
+        )
+        Text(
+            "Xem ở: Dịch AI › Câu lệnh gửi cho AI › chạm dòng \"Hướng dẫn dịch\" để mở.",
+            style = small, color = c.ink2,
+        )
+        TextButton(onClick = onShowPrompt, contentPadding = PaddingValues(0.dp)) { Text("Mở Hướng dẫn dịch") }
+    }
+    NoteBox("2. Tin nhắn", "user") {
+        Text(
+            "Việc của lần này: các đoạn chữ vừa đọc được trên màn hình, viết thành một mảng JSON theo thứ tự đọc, " +
+                "rồi tới một câu nhắc dịch cả mảng. Câu nhắc nằm sau mảng vì AI đọc nó cuối cùng trước khi trả lời: " +
+                "thiếu nó, gặp đoạn mở đầu không phải chữ (dấu phẩy, đồng hồ, ký hiệu) AI dễ chép lại nguyên chữ gốc thay vì dịch.",
+            style = small, color = c.ink2,
+        )
+        Text(turn, style = mono, color = c.ink)
+    }
+    if (body != null) {
+        NoteBox("Yêu cầu gửi đi", settings.provider.preset.label) {
+            Text(
+                "Tên chỗ đặt hai phần tuỳ nhà cung cấp (OpenAI, DeepSeek: messages với role system và user; " +
+                    "Gemini: systemInstruction và contents; Claude: system và messages). Đây là yêu cầu với nhà cung cấp đang chọn:",
+                style = small, color = c.ink2,
+            )
+            Text(body, style = mono, color = c.ink)
+            Text(
+                "Chỗ ghi <Hướng dẫn dịch + Quy tắc trả về> là nguyên văn lệnh hệ thống ở mục 1 (viết tắt ở đây cho gọn).",
+                style = small, color = c.ink2,
+            )
+        }
+    }
+    NoteBox("AI trả về") {
+        Text(
+            "Một mảng JSON cùng số đoạn, cùng thứ tự; app đặt từng bản dịch vào đúng chỗ đoạn gốc. Ví dụ khi dịch sang tiếng Việt:",
+            style = small, color = c.ink2,
+        )
+        Text(EXAMPLE_REPLY, style = mono, color = c.ink)
+    }
+}
+
+/** The opened prompt section: the editable instructions, what {{language}} becomes, the fixed rules. */
+@Composable
+private fun PromptEditor(prompt: String, edited: Boolean, onChange: (String) -> Unit) {
+    val target = TranslateSettings.load(LocalContext.current).target
+    val c = Halo.colors
+    Hint("Gửi kèm mỗi lần dịch, với mọi nhà cung cấp. Sửa phần hướng dẫn để đổi văn phong, giữ nguyên thuật ngữ, cách xưng hô…")
+    HaloField(
+        label = "Nội dung",
+        value = prompt,
+        onChange = onChange,
+        singleLine = false,
+    )
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(c.surface2)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(TranslateEngine.LANGUAGE_VAR, style = MaterialTheme.typography.titleSmall, color = c.accent)
+        Text(
+            "Chỗ nào ghi ${TranslateEngine.LANGUAGE_VAR} là ngôn ngữ bạn chọn ở mục \"Dịch sang\" phía trên " +
+                "(hiện là ${target.label}). Khi gửi đi, app tự thay nó bằng \"${target.promptName}\", nên đổi " +
+                "ngôn ngữ ở mục đó là xong, không phải sửa lại hướng dẫn.",
+            style = MaterialTheme.typography.bodySmall, color = c.ink2,
+        )
+    }
+    Hint("Để trống thì dùng hướng dẫn mặc định.")
+    FormatRules()
+    if (edited) {
+        TextButton(
+            onClick = { onChange(TranslateEngine.DEFAULT_PROMPT) },
+            contentPadding = PaddingValues(0.dp),
+        ) { Text("Khôi phục mặc định") }
+    }
+}
+
+/** The reply format, appended to every prompt: shown so the user knows, not editable. */
+@Composable
+private fun FormatRules() {
+    val c = Halo.colors
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(c.surface2)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Quy tắc trả về", style = MaterialTheme.typography.titleSmall, color = c.ink, modifier = Modifier.weight(1f))
+            Text("Cố định", style = MaterialTheme.typography.labelSmall, color = c.ink2)
+        }
+        Text(
+            "App luôn nối phần này vào cuối câu lệnh: gửi các đoạn chữ dạng mảng JSON và yêu cầu AI trả về mảng JSON " +
+                "đúng số lượng, đúng thứ tự. Thiếu phần này thì app không đọc được bản dịch, nên không sửa được.",
+            style = MaterialTheme.typography.bodySmall, color = c.ink2,
+        )
+        Text(TranslateEngine.FORMAT_RULES, style = MaterialTheme.typography.bodySmall, color = c.ink)
     }
 }
 

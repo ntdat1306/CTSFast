@@ -20,7 +20,8 @@ class TranslateEngineTest {
     }) = TranslateEngine.Http { request ->
         calls.incrementAndGet()
         val prompt = JSONObject(request.body).getJSONArray("messages").getJSONObject(1).getString("content")
-        val items = JSONArray(prompt).let { a -> List(a.length()) { a.getString(it) } }
+        // The snippets come after a line that says what to do with them.
+        val items = JSONArray(prompt.substring(prompt.indexOf('['), prompt.lastIndexOf(']') + 1)).let { a -> List(a.length()) { a.getString(it) } }
         val content = transform(items)
         200 to JSONObject().put(
             "choices",
@@ -63,10 +64,11 @@ class TranslateEngineTest {
 
     @Test
     fun shortRepliesLeaveGaps() {
-        val engine = TranslateEngine(http = fakeServer(AtomicInteger()) { items -> JSONArray(listOf("only one")).toString() })
+        val engine = TranslateEngine(http = fakeServer(AtomicInteger()) { items -> JSONArray(listOf("VI:" + items[0])).toString() })
+        // What is missing is asked for once more; what is still missing then stays a gap.
         val out = engine.translate(listOf("a", "b", "c"), deepseek, vi)
-        assertEquals("only one", out[0])
-        assertNull(out[1])
+        assertEquals("VI:a", out[0])
+        assertEquals("VI:b", out[1])
         assertNull(out[2])
     }
 
@@ -158,7 +160,8 @@ class TranslateEngineTest {
                 good.post(request)
             }
         }
-        assertEquals(listOf("VI:a", "VI:b", "VI:c"), engine.translate(listOf("a", "b", "c"), deepseek, vi))
+        // Only what is missing is asked for again.
+        assertEquals(listOf("only one", "VI:b", "VI:c"), engine.translate(listOf("a", "b", "c"), deepseek, vi))
         assertEquals(2, calls.get())
     }
 
@@ -195,5 +198,134 @@ class TranslateEngineTest {
         val chunks = TranslateEngine.chunk(listOf("a", big, "b"))
         assertEquals(listOf(listOf("a"), listOf(big), listOf("b")), chunks)
         assertEquals(3, TranslateEngine.chunk(List(TranslateEngine.CHUNK_ITEMS * 2 + 1) { "s" }).size)
+    }
+
+    @Test
+    fun systemPromptFillsTheLanguageAndFallsBackToTheDefault() {
+        val byDefault = TranslateEngine.systemPrompt(vi)
+        assertTrue(byDefault.contains("into Vietnamese"))
+        assertTrue(!byDefault.contains(TranslateEngine.LANGUAGE_VAR))
+        // The user's instructions, then the fixed reply format, always.
+        assertEquals("Dịch sang Vietnamese, văn phong trang trọng.\n\n" + TranslateEngine.FORMAT_RULES, TranslateEngine.systemPrompt(vi, "Dịch sang {{language}}, văn phong trang trọng."))
+        assertTrue(byDefault.endsWith(TranslateEngine.FORMAT_RULES))
+        assertEquals(byDefault, TranslateEngine.systemPrompt(vi, "  "))
+    }
+
+    @Test
+    fun theUsersPromptIsSentAsTheSystemPrompt() {
+        var sent = ""
+        val engine = TranslateEngine(pause = {}, http = { request ->
+            sent = JSONObject(request.body).getJSONArray("messages").getJSONObject(0).getString("content")
+            200 to JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("content", "[\"X\"]")))).toString()
+        })
+        engine.translate(listOf("a"), deepseek, vi, "Formal {{language}} please.")
+        assertEquals("Formal Vietnamese please.\n\n" + TranslateEngine.FORMAT_RULES, sent)
+    }
+
+    /** What the user's turn of [request] says. */
+    private fun userTurn(request: ApiRequest) = JSONObject(request.body).getJSONArray("messages").getJSONObject(1).getString("content")
+
+    @Test
+    fun theUsersTurnSaysWhatToDoAfterTheSnippets() {
+        var sent = ""
+        val server = fakeServer(AtomicInteger())
+        val engine = TranslateEngine(pause = {}) { request ->
+            sent = userTurn(request)
+            server.post(request)
+        }
+        engine.translate(listOf("Hello"), deepseek, vi)
+        assertTrue(sent.endsWith(TranslateEngine.ask(vi)))
+        assertTrue(sent.contains("into Vietnamese"))
+        assertTrue(sent.startsWith(JSONArray(listOf("Hello")).toString()))
+    }
+
+    @Test
+    fun anEchoWithOtherPunctuationIsAskedAgainInFirmerWords() {
+        val asked = ArrayList<String>()
+        val good = fakeServer(AtomicInteger())
+        // The snippets again, their punctuation and spacing tidied: still not a translation.
+        val echo = fakeServer(AtomicInteger()) { items -> JSONArray(items.map { it.replace(", ", ",").replace(".", "") }).toString() }
+        val engine = TranslateEngine(pause = {}) { request ->
+            asked += userTurn(request)
+            if (asked.size == 1) echo.post(request) else good.post(request)
+        }
+        val texts = listOf("One, two.", "Three, four.", "Five.")
+        assertEquals(texts.map { "VI:$it" }, engine.translate(texts, deepseek, vi))
+        assertEquals(2, asked.size)
+        assertTrue(asked[1].endsWith(TranslateEngine.askAgain(vi)))
+    }
+
+    @Test
+    fun oneSnippetGivenBackIsAskedAgainOnceThenKept() {
+        val calls = AtomicInteger()
+        val echo = fakeServer(calls) { items -> JSONArray(items).toString() }
+        val engine = TranslateEngine(pause = {}, http = echo)
+        // Text that is already in the target language: asked twice, then left as it is.
+        assertEquals(listOf("Xin chào"), engine.translate(listOf("Xin chào"), deepseek, vi))
+        assertEquals(2, calls.get())
+    }
+
+    @Test
+    fun echoesTellsARepeatFromATranslation() {
+        assertTrue(TranslateEngine.echoes("划重点：三件套", "划重点:三件套"))
+        assertTrue(TranslateEngine.echoes("Hello, World", "hello world"))
+        // Misread text put right is still the source text.
+        assertTrue(TranslateEngine.echoes("搜素", "搜索"))
+        assertTrue(TranslateEngine.echoes("新品泳衣女比基尼胸垫三件套亮丝辣妹住感小胸", "新品泳衣女比基尼胸垫三件套亮丝辣妹性感小胸"))
+        assertTrue(!TranslateEngine.echoes("评价", "Đánh giá"))
+        assertTrue(!TranslateEngine.echoes("Información", "Informação"))
+        assertTrue(!TranslateEngine.echoes("a", "b"))
+    }
+
+    @Test
+    fun aFewSnippetsGivenBackAreAskedForAloneAndPutIn() {
+        val asked = ArrayList<String>()
+        val good = fakeServer(AtomicInteger())
+        // From the fourth snippet on the model starts copying.
+        val slips = fakeServer(AtomicInteger()) { items -> JSONArray(items.mapIndexed { i, s -> if (i < 3) "VI:$s" else s }).toString() }
+        val engine = TranslateEngine(pause = {}) { request ->
+            asked += userTurn(request)
+            if (asked.size == 1) slips.post(request) else good.post(request)
+        }
+        val texts = listOf("one", "two", "three", "four", "five", "six", "seven", "eight")
+        assertEquals(texts.map { "VI:$it" }, engine.translate(texts, deepseek, vi))
+        assertEquals(2, asked.size)
+        assertTrue(asked[1].startsWith(JSONArray(texts.drop(3)).toString()))
+    }
+
+    @Test
+    fun aNameOrTwoGivenBackIsNotAskedAgainAndIsCached() {
+        val calls = AtomicInteger()
+        val server = fakeServer(calls) { items -> JSONArray(items.map { if (it == "Taobao") it else "VI:$it" }).toString() }
+        val engine = TranslateEngine(pause = {}, http = server)
+        val texts = listOf("Taobao", "two", "three", "four", "five", "six")
+        val expected = listOf("Taobao", "VI:two", "VI:three", "VI:four", "VI:five", "VI:six")
+        assertEquals(expected, engine.translate(texts, deepseek, vi))
+        assertEquals(expected, engine.translate(texts, deepseek, vi))
+        assertEquals(1, calls.get())
+    }
+
+    @Test
+    fun aCustomBodyGetsTheSameTurn() {
+        var sent = ""
+        val custom = ProviderConfig(
+            Providers.CUSTOM, "", "m1", "http://10.0.2.2:8787/chat",
+            bodyTemplate = Providers.CUSTOM_BODY, responsePath = Providers.CUSTOM_PATH,
+        )
+        val server = fakeServer(AtomicInteger())
+        val engine = TranslateEngine(pause = {}) { request ->
+            sent = userTurn(request)
+            server.post(request)
+        }
+        assertEquals(listOf("VI:Hello"), engine.translate(listOf("Hello"), custom, vi))
+        assertTrue(sent.endsWith(TranslateEngine.ask(vi)))
+    }
+
+    @Test
+    fun slangRulesComeAfterTheInstructionsAndBeforeTheFormat() {
+        val on = TranslateEngine.systemPrompt(vi, TranslateEngine.withSlang("Translate into {{language}}.", true))
+        assertEquals("Translate into Vietnamese.\n\n" + TranslateEngine.SLANG_RULES + "\n\n" + TranslateEngine.FORMAT_RULES, on)
+        assertEquals(TranslateEngine.DEFAULT_PROMPT, TranslateEngine.withSlang("", false))
+        assertTrue(TranslateEngine.withSlang("", true).startsWith(TranslateEngine.DEFAULT_PROMPT))
     }
 }

@@ -85,25 +85,25 @@ class TranslateEngine(
      * The translation of every text in [texts], in order; an entry is null where the model gave
      * nothing usable for it. Blocking: call off the main thread. Throws [TranslateException].
      */
-    fun translate(texts: List<String>, config: ProviderConfig, target: Language): List<String?> {
+    fun translate(texts: List<String>, config: ProviderConfig, target: Language, prompt: String = DEFAULT_PROMPT): List<String?> {
         check(config)
         val result = arrayOfNulls<String>(texts.size)
         val todo = ArrayList<Int>()
         synchronized(cache) {
             texts.forEachIndexed { i, t ->
-                val hit = cache[cacheKey(config, target, t)]
+                val hit = cache[cacheKey(config, target, prompt, t)]
                 if (hit != null) result[i] = hit else todo += i
             }
         }
         if (todo.isEmpty()) return result.toList()
 
         val chunks = chunk(todo.map { texts[it] })
-        val system = systemPrompt(target)
+        val system = systemPrompt(target, prompt)
         var offset = 0
         val jobs = chunks.map { chunk ->
             val start = offset
             offset += chunk.size
-            Callable { start to request(config, system, chunk) }
+            Callable { start to request(config, system, chunk, target) }
         }
         val pool = Executors.newFixedThreadPool(minOf(MAX_PARALLEL, jobs.size))
         try {
@@ -116,12 +116,15 @@ class TranslateEngine(
                 } catch (e: java.util.concurrent.TimeoutException) {
                     throw TranslateException(TranslateException.Kind.TIMEOUT)
                 }
-                translated.forEachIndexed { j, t ->
+                translated.items.forEachIndexed { j, t ->
                     val index = todo[start + j]
                     result[index] = t
-                    // Only real translations are kept: a snippet given back as it was may be a slip
-                    // of the model, which the next try should not inherit.
-                    if (t != null && t.trim() != texts[index].trim()) synchronized(cache) { cache[cacheKey(config, target, texts[index])] = t }
+                    // A snippet given back as it was is kept for next time only in a reply that is
+                    // otherwise translated (a name, a number): in one that is mostly the source text
+                    // it may be a slip of the model, which the next try should not inherit.
+                    if (t != null && (translated.sound || !echoes(texts[index], t))) {
+                        synchronized(cache) { cache[cacheKey(config, target, prompt, texts[index])] = t }
+                    }
                 }
             }
         } finally {
@@ -130,28 +133,47 @@ class TranslateEngine(
         return result.toList()
     }
 
+    /** What came back for one request: [sound] unless most of it is still the source text. */
+    private class Reply(val items: List<String?>, val sound: Boolean)
+
     /**
-     * One request for [chunk]: its translations, null for any the reply left out. A reply that
-     * leaves out or gives back unchanged most of them (a model that echoed its input or broke off)
-     * is asked for once more, and the better of the two kept. Text already in the target language
-     * comes back unchanged both times, and is then kept as it is.
+     * One request for [chunk]: its translations, null for any the reply left out. Models now and
+     * then give snippets back as they came (all of them, or from some point on), or break off:
+     * when that is more than a few, those snippets alone are asked for once more, in firmer words,
+     * and what comes back translated is put in. Text already in the target language comes back
+     * unchanged both times, and is then kept as it is.
      */
-    private fun request(config: ProviderConfig, system: String, chunk: List<String>): List<String?> {
-        fun translated(out: List<String?>) = out.indices.count { i -> out[i] != null && out[i]!!.trim() != chunk[i].trim() }
+    private fun request(config: ProviderConfig, system: String, chunk: List<String>, target: Language): Reply {
+        val wordy = chunk.indices.filter { i -> chunk[i].any { it.isLetter() } }
+        fun left(out: List<String?>) = wordy.filter { i -> out[i]?.let { echoes(chunk[i], it) } ?: true }
         // A reply that cannot be read at all is also worth a second try.
         val first = try {
-            requestOnce(config, system, chunk)
+            requestOnce(config, system, chunk, ask(target))
         } catch (e: TranslateException) {
             if (e.kind != TranslateException.Kind.BAD_RESPONSE) throw e
-            return requestOnce(config, system, chunk)
+            requestOnce(config, system, chunk, ask(target))
         }
-        if (chunk.size < 3 || translated(first) * 2 > chunk.size) return first
-        val second = runCatching { requestOnce(config, system, chunk) }.getOrNull() ?: return first
-        return if (translated(second) > translated(first)) second else first
+        val todo = left(first)
+        if (!tooMany(todo.size, wordy.size)) return Reply(first, true)
+        val again = runCatching { requestOnce(config, system, todo.map { chunk[it] }, askAgain(target)) }.getOrNull()
+            ?: return Reply(first, false)
+        val out = first.toMutableList()
+        todo.forEachIndexed { j, i -> again[j]?.takeIf { !echoes(chunk[i], it) }?.let { out[i] = it } }
+        return Reply(out, left(out).size * 2 < wordy.size)
     }
 
-    private fun requestOnce(config: ProviderConfig, system: String, chunk: List<String>): List<String?> {
-        val prompt = JSONArray(chunk).toString()
+    /** [count] of [of] snippets not translated is more than names and the like account for. */
+    private fun tooMany(count: Int, of: Int) = count > 0 && (count * 2 >= of || (count >= 3 && count * 5 >= of))
+
+    /**
+     * [ask] goes after the snippets in the user's turn. With the instruction only in the system
+     * prompt, or before the list, a list that starts with snippets to leave alone (a clock, a
+     * misread status bar) sets the model copying, and it copies the rest too: measured with
+     * DeepSeek, about half the replies, against none with the instruction last.
+     * A custom request body gets the same turn ({{prompt}}).
+     */
+    private fun requestOnce(config: ProviderConfig, system: String, chunk: List<String>, ask: String): List<String?> {
+        val prompt = userTurn(chunk, ask)
         var (code, body) = post(config, system, prompt)
         // A Gemini model that does not take the thinking setting refuses the whole request: once more without it.
         if (code == 400 && config.format == ApiFormat.GEMINI && AiApi.geminiThinking(config.model) != null) {
@@ -189,11 +211,63 @@ class TranslateEngine(
         if (config.format != ApiFormat.CUSTOM && config.apiKey.isBlank()) throw TranslateException(TranslateException.Kind.NO_KEY)
     }
 
-    private fun cacheKey(config: ProviderConfig, target: Language, text: String) =
-        "${config.preset.id}|${config.model}|${target.code}|$text"
+    // The prompt is part of it: once the user rewrites it, earlier translations no longer apply.
+    private fun cacheKey(config: ProviderConfig, target: Language, prompt: String, text: String) =
+        "${config.preset.id}|${config.model}|${target.code}|${prompt.hashCode()}|$text"
 
     companion object {
         private const val CACHE_SIZE = 600
+
+        private const val NL = "\n"
+
+        /** The user's turn for [chunk]: the snippets as a JSON array, then [ask]. */
+        fun userTurn(chunk: List<String>, ask: String): String = JSONArray(chunk).toString() + NL + NL + ask
+
+        /** The same, as first sent for a translation into [target]. */
+        fun userTurn(chunk: List<String>, target: Language): String = userTurn(chunk, ask(target))
+
+        /** What the user's turn says after the snippets (no square bracket in it: the list ends at the last one). */
+        fun ask(target: Language) =
+            "Translate each of the snippets above into ${target.promptName}. Reply with only the JSON array of the " +
+                "${target.promptName} translations, same length and order. Do not repeat the source text."
+
+        /** The same, for snippets that came back as they were. */
+        fun askAgain(target: Language) =
+            "The snippets above came back untranslated: they are not in ${target.promptName} yet. Translate each of " +
+                "them into ${target.promptName} now. Reply with only the JSON array of the ${target.promptName} " +
+                "translations, same length and order. Do not repeat the source text."
+
+        /**
+         * [out] says [source] over again: not a translation. Spaces, punctuation and case aside, and
+         * a character or so in five may differ, as a model giving text back also tidies what was
+         * misread on the screen.
+         */
+        fun echoes(source: String, out: String): Boolean {
+            fun words(s: String) = s.filter { it.isLetterOrDigit() }.lowercase()
+            val a = words(source)
+            val b = words(out)
+            if (a == b) return true
+            val allowed = if (a.length < 2) 0 else maxOf(1, a.length / 5)
+            if (kotlin.math.abs(a.length - b.length) > allowed) return false
+            return distance(a, b, allowed) <= allowed
+        }
+
+        /** The edit distance from [a] to [b], or more than [limit] as soon as it is known to pass it. */
+        private fun distance(a: String, b: String, limit: Int): Int {
+            var row = IntArray(b.length + 1) { it }
+            for (i in 1..a.length) {
+                val next = IntArray(b.length + 1)
+                next[0] = i
+                var least = i
+                for (j in 1..b.length) {
+                    next[j] = minOf(row[j] + 1, next[j - 1] + 1, row[j - 1] + if (a[i - 1] == b[j - 1]) 0 else 1)
+                    if (next[j] < least) least = next[j]
+                }
+                if (least > limit) return least
+                row = next
+            }
+            return row[b.length]
+        }
         /** Requests in flight at once for a long screen. */
         private const val MAX_PARALLEL = 3
         /** Snippets and characters per request: small enough to come back quickly and complete. */
@@ -204,19 +278,60 @@ class TranslateEngine(
         private val TRANSIENT = setOf(429, 500, 502, 503, 504)
         private val RETRY_WAITS_MS = longArrayOf(1000, 2500)
 
-        fun systemPrompt(target: Language): String =
-            "You are the translation engine of a phone screen translator. The user sends a JSON array of " +
-                "text snippets read from the screen, in reading order. Translate every snippet into " +
-                "${target.promptName}. Rules: reply with ONLY a JSON array of strings, with exactly as many " +
-                "items as the input and in the same order. Translate naturally and concisely, as text on a " +
-                "screen; use the surrounding snippets as context. Keep numbers, names, usernames, URLs, " +
-                "emails, code, emoji and line breaks as they are. If a snippet is already in " +
-                "${target.promptName} or is not language (a symbol, a number), return it unchanged. " +
-                "Write every translation entirely in ${target.promptName}: never leave words in the source " +
-                "language and never mix in any other language or writing system, apart from the names and " +
-                "items to keep above. " +
-                "Write every character as itself, never as a \\u escape sequence. " +
+        /** Where the target language goes in the prompt (Settings → "Câu lệnh gửi cho AI"). */
+        const val LANGUAGE_VAR = "{{language}}"
+
+        /**
+         * How to translate, as shipped: the part of the system prompt the user may rewrite (kept in
+         * [TranslateSettings]). The input and reply format is not in it: see [FORMAT_RULES].
+         */
+        const val DEFAULT_PROMPT =
+            "You are the translation engine of a phone screen translator. Translate every snippet into " +
+                "$LANGUAGE_VAR. Translate naturally and concisely, as text on a screen; use the surrounding " +
+                "snippets as context. Each translation is drawn over its snippet, in the same space: keep it " +
+                "about as short as the snippet, with the shortest natural wording (labels, buttons and tabs as " +
+                "an app would word them), and never add explanations or notes. Keep numbers, names, usernames, URLs, emails, code, emoji and line breaks " +
+                "as they are. If a snippet is already in $LANGUAGE_VAR or is not language (a symbol, a number), " +
+                "return it unchanged. Write every translation entirely in $LANGUAGE_VAR: never leave words in " +
+                "the source language and never mix in any other language or writing system, apart from the " +
+                "names and items to keep above."
+
+        /**
+         * Added to the user's instructions while "Dịch tiếng lóng" is on: slang and the words a
+         * platform uses in its own sense are translated by what they mean there (宝贝 on Taobao came
+         * out as "em bé", a baby, where it is the item for sale).
+         */
+        const val SLANG_RULES =
+            "Slang and platform jargon: shopping, social and chat screens are full of slang, internet words and " +
+                "words a platform uses in its own sense. Translate them by what they mean there, never word for " +
+                "word. For example, on Chinese shopping apps (Taobao, Tmall, Pinduoduo, Xianyu) 宝贝 is the item " +
+                "or product for sale (not a baby or a treasure), 亲 is how a seller addresses the customer, 包邮 is " +
+                "free shipping, 拍下 is to place the order, 秒杀 is a flash sale, 种草 is to be tempted to buy " +
+                "and 好评 is a good review."
+
+        /** [template] (blank: the default), with [SLANG_RULES] after it when [slang] is on. */
+        fun withSlang(template: String, slang: Boolean): String {
+            val base = template.ifBlank { DEFAULT_PROMPT }.trim()
+            return if (slang) base + NL + NL + SLANG_RULES else base
+        }
+
+        /**
+         * The input and reply format, always at the end of the system prompt and not editable: the app
+         * sends a JSON array and can only read a JSON array of as many strings back.
+         */
+        const val FORMAT_RULES =
+            "Input and output format (always follow it, whatever is asked above): the user sends a JSON " +
+                "array of text snippets read from the screen, in reading order. Reply with ONLY a JSON array " +
+                "of strings, with exactly as many items as the input and in the same order, one translation " +
+                "per snippet. Write every character as itself, never as a \\u escape sequence. " +
                 "No explanations, no markdown, no code fences."
+
+        /**
+         * The system prompt sent: the user's [template] (blank: the default) with the target language
+         * filled in, then [FORMAT_RULES].
+         */
+        fun systemPrompt(target: Language, template: String = DEFAULT_PROMPT): String =
+            template.ifBlank { DEFAULT_PROMPT }.trim().replace(LANGUAGE_VAR, target.promptName) + "\n\n" + FORMAT_RULES
 
         /** The complete JSON strings at the start of a broken array ([text] starts at its "["), or null if none. */
         private fun completeStrings(text: String): JSONArray? {
