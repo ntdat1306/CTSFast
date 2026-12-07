@@ -71,18 +71,16 @@ internal fun LazyListScope.homePage(
     onTestTrigger: () -> Unit,
     onNavigate: (SettingsPage?) -> Unit,
 ) {
-    item { BubbleCard(status.bubble, power, onTestTrigger, onNavigate) }
+    item {
+        // The update card, when there is one, sits above the first card; nothing when there is none.
+        Column {
+            UpdateBanner()
+            BubbleCard(status.bubble, power, onTestTrigger, onNavigate)
+        }
+    }
     item { ReadinessCard(status, power) }
     item { HomeMenu(status, onNavigate) }
-    item {
-        Text(
-            "CTS Fast · phiên bản ${BuildConfig.VERSION_NAME}",
-            style = MaterialTheme.typography.bodySmall,
-            color = Halo.colors.ink2,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
+    item { VersionLine() }
 }
 
 internal fun LazyListScope.assistantPage(refreshTick: Int) {
