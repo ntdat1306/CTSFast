@@ -957,7 +957,7 @@ private fun HaloField(
 }
 
 /** The logo shown for a provider in the picker. */
-private fun providerIcon(id: String): Int = when (id) {
+internal fun providerIcon(id: String): Int = when (id) {
     "deepseek" -> R.drawable.ic_provider_deepseek
     "openai" -> R.drawable.ic_provider_openai
     "gemini" -> R.drawable.ic_provider_gemini

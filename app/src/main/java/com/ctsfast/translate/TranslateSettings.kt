@@ -39,6 +39,7 @@ data class TranslateSettings(
         private const val KEY_PROMPT = "system_prompt"
         private const val KEY_SLANG = "slang"
         private const val KEY_TEXT_CONTEXT = "text_context"
+        private const val KEY_TEXT_CONTEXT_CHOICE = "text_context_choice"
         private const val KEY_TEXT_TARGET = "text_target"
         private const val KEY_SCREEN_CONTEXT = "screen_context"
 
@@ -98,6 +99,10 @@ data class TranslateSettings(
         /** "Dịch câu": the user's note about the situation ([TextTranslate.prompt]), kept between uses. */
         fun textContext(context: Context): String = prefs(context).getString(KEY_TEXT_CONTEXT, "").orEmpty()
         fun setTextContext(context: Context, value: String) = prefs(context).edit().putString(KEY_TEXT_CONTEXT, value).apply()
+        /** "Dịch câu": which situation is picked, an index of [TextTranslate.CONTEXTS] (the first unless changed). */
+        fun textContextChoice(context: Context): Int =
+            prefs(context).getInt(KEY_TEXT_CONTEXT_CHOICE, 0).coerceIn(0, TextTranslate.CONTEXTS.lastIndex)
+        fun setTextContextChoice(context: Context, value: Int) = prefs(context).edit().putInt(KEY_TEXT_CONTEXT_CHOICE, value).apply()
         /** "Dịch câu": the language chosen to translate into (one of [TextTranslate.TARGETS]). */
         /** "Dịch AI": the user's note about what is on the screen ([TranslateEngine.withNote]), kept between uses. */
         fun screenContext(context: Context): String = prefs(context).getString(KEY_SCREEN_CONTEXT, "").orEmpty()

@@ -18,6 +18,14 @@ object TextTranslate {
     /** The languages to translate into, in the order the sheet offers them; the first is the default. */
     val TARGETS = listOf(CHINESE, VIETNAMESE, ENGLISH)
 
+    /** The flag shown with a language in the picker. */
+    fun flag(language: Language): String = when (language.code) {
+        "zh" -> "🇨🇳"
+        "vi" -> "🇻🇳"
+        "en" -> "🇬🇧"
+        else -> "🌐"
+    }
+
     fun targetByCode(code: String?): Language = TARGETS.firstOrNull { it.code == code } ?: TARGETS[0]
 
     /**
@@ -38,6 +46,29 @@ object TextTranslate {
      * there is some: it picks the words and the tone, and is neither translated nor obeyed.
      */
     fun prompt(context: String): String = TranslateEngine.withNote(PROMPT, context)
+
+    /**
+     * The situations to pick from in "Dịch câu", as the picker names them, the first by default.
+     * The last ([CONTEXT_CUSTOM]) is the user's own words, typed in.
+     */
+    val CONTEXTS = listOf(
+        "Tìm sản phẩm trên Taobao",
+        "Chat với nhà bán hàng",
+        "Tìm video trên Douyin",
+        "Tuỳ chọn",
+    )
+    val CONTEXT_CUSTOM = CONTEXTS.lastIndex
+
+    /** What is told to the AI for each of [CONTEXTS]: a whole sentence says the situation best. */
+    private val CONTEXT_NOTES = listOf(
+        "Tôi đang cần tìm sản phẩm trên Taobao",
+        "Tôi đang chat với nhà bán hàng",
+        "Tôi đang tìm kiếm video trên Douyin",
+    )
+
+    /** The note sent for the situation picked: its sentence, or what the user typed ([custom]) for [CONTEXT_CUSTOM]. */
+    fun contextNote(choice: Int, custom: String): String =
+        if (choice == CONTEXT_CUSTOM) custom else CONTEXT_NOTES.getOrElse(choice) { "" }
 
     /** The longest note about the situation that is sent. */
     const val CONTEXT_MAX = TranslateEngine.NOTE_MAX
