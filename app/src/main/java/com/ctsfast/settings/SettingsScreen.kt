@@ -44,10 +44,21 @@ import androidx.compose.ui.unit.dp
 import com.ctsfast.R
 import kotlin.math.roundToInt
 
-/** Sub-pages reachable from the home list. `null` page = home. */
-enum class SettingsPage(val title: String) {
+/**
+ * Sub-pages reachable from the home list. `null` page = home. A page with a [parent] is one group of
+ * that page's settings, opened from its menu; back goes to the parent.
+ */
+enum class SettingsPage(val title: String, val parent: SettingsPage? = null) {
     BUBBLE("Bong bóng"),
+    BUBBLE_LOOK("Kiểu dáng", BUBBLE),
+    BUBBLE_SIZE("Kích thước & vị trí", BUBBLE),
+    BUBBLE_ACTIONS("Thao tác", BUBBLE),
+    BUBBLE_BEHAVIOUR("Hành vi", BUBBLE),
     TRANSLATE("Dịch AI"),
+    AI_PROVIDER("Nhà cung cấp AI", TRANSLATE),
+    AI_LANGUAGE("Ngôn ngữ & câu lệnh", TRANSLATE),
+    AI_LOOK("Hiển thị bản dịch", TRANSLATE),
+    AI_SCREEN("Đọc màn hình", TRANSLATE),
     ASSISTANT("Trợ lý & Google app"),
     TRIGGER("Khi gọi CTS"),
     ACCESSIBILITY("Trợ năng & chạy nền"),
@@ -67,7 +78,7 @@ fun SettingsScreen(
     refreshTick: Int,
     onTestTrigger: () -> Unit,
 ) {
-    BackHandler(enabled = page != null) { onNavigate(null) }
+    BackHandler(enabled = page != null) { onNavigate(page?.parent) }
     // Saveable, so it also survives rotation / process recreation.
     val homeListState = rememberLazyListState()
     // The floating button's on/off state, shared by the home card, its checklist and the Bubble page.
@@ -95,8 +106,16 @@ fun SettingsScreen(
                 item { Header(page, onNavigate, power) }
                 when (page) {
                     null -> homePage(home!!, power, onTestTrigger, onNavigate)
-                    SettingsPage.BUBBLE -> bubblePage(refreshTick, power)
-                    SettingsPage.TRANSLATE -> translatePage(refreshTick)
+                    SettingsPage.BUBBLE -> bubbleMenu(refreshTick, onNavigate)
+                    SettingsPage.BUBBLE_LOOK -> bubbleLookPage()
+                    SettingsPage.BUBBLE_SIZE -> bubbleSizePage()
+                    SettingsPage.BUBBLE_ACTIONS -> bubbleActionsPage(refreshTick, power)
+                    SettingsPage.BUBBLE_BEHAVIOUR -> bubbleBehaviourPage(refreshTick, power)
+                    SettingsPage.TRANSLATE -> translateMenu(refreshTick, onNavigate)
+                    SettingsPage.AI_PROVIDER -> aiProviderPage(refreshTick)
+                    SettingsPage.AI_LANGUAGE -> aiLanguagePage()
+                    SettingsPage.AI_LOOK -> aiLookPage()
+                    SettingsPage.AI_SCREEN -> aiScreenPage(refreshTick)
                     SettingsPage.ASSISTANT -> assistantPage(refreshTick)
                     SettingsPage.TRIGGER -> triggerPage()
                     SettingsPage.ACCESSIBILITY -> accessibilityPage(refreshTick)
@@ -122,7 +141,7 @@ private fun Header(page: SettingsPage?, onNavigate: (SettingsPage?) -> Unit, pow
         return
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        RoundIconButton(R.drawable.ic_halo_back, "Quay lại") { onNavigate(null) }
+        RoundIconButton(R.drawable.ic_halo_back, "Quay lại") { onNavigate(page.parent) }
         Text(
             page.title,
             style = MaterialTheme.typography.titleLarge,
@@ -163,12 +182,18 @@ internal class MenuEntry(
 internal fun MenuGroup(title: String, entries: List<MenuEntry>) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Overline(title)
-        HaloCard {
-            entries.forEachIndexed { index, e ->
-                NavRow(e.title, e.subtitle, e.onClick, icon = e.icon, accent = e.accent)
-                // Inset divider that starts under the text, past the icon tile.
-                if (index < entries.lastIndex) GroupDivider(start = 70.dp)
-            }
+        MenuCard(entries)
+    }
+}
+
+/** A card of rows that open something (a [MenuGroup] without its title): a page's menu of groups. */
+@Composable
+internal fun MenuCard(entries: List<MenuEntry>) {
+    HaloCard {
+        entries.forEachIndexed { index, e ->
+            NavRow(e.title, e.subtitle, e.onClick, icon = e.icon, accent = e.accent)
+            // Inset divider that starts under the text, past the icon tile.
+            if (index < entries.lastIndex) GroupDivider(start = 70.dp)
         }
     }
 }

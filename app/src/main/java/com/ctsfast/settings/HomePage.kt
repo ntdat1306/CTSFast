@@ -200,6 +200,8 @@ private fun HomeMenu(status: HomeStatus, onNavigate: (SettingsPage?) -> Unit) {
     } else {
         "thanh mép"
     }
+    var resetting by rememberSaveable { mutableStateOf(false) }
+    if (resetting) ResetSettingsDialog(onClose = { resetting = false })
     // Two groups like the system settings list: everyday settings, then history/help/advanced.
     Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
         MenuGroup(
@@ -250,6 +252,10 @@ private fun HomeMenu(status: HomeStatus, onNavigate: (SettingsPage?) -> Unit) {
                     R.drawable.ic_halo_sliders, false, SettingsPage.ADVANCED.title,
                     "Attribution tag, flags · thử nghiệm",
                 ) { onNavigate(SettingsPage.ADVANCED) },
+                MenuEntry(
+                    R.drawable.ic_halo_reset, false, "Đặt lại cài đặt",
+                    "Đưa mọi cài đặt về mặc định",
+                ) { resetting = true },
             ),
         )
     }

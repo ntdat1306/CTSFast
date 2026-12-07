@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -51,7 +52,8 @@ import kotlinx.coroutines.launch
 /**
  * One choice of a [HaloSelect]: its value, its name, a line under it, a small tag (e.g. "Đã có key")
  * and an icon. [iconTinted]: a one-colour icon, drawn in the text's colour; otherwise it keeps its
- * own colours (a brand's logo). [leading] draws something else in the icon's place (a colour swatch).
+ * own colours (a brand's logo). [iconAccent]: a one-colour icon in the app's accent. [emoji]: a character in the icon's place, on the same tile (a flag).
+ * [leading] draws something else in the icon's place (a colour swatch).
  */
 internal data class SelectOption<T>(
     val value: T,
@@ -60,6 +62,8 @@ internal data class SelectOption<T>(
     val badge: String? = null,
     @DrawableRes val icon: Int? = null,
     val iconTinted: Boolean = false,
+    val iconAccent: Boolean = false,
+    val emoji: String? = null,
     val leading: (@Composable () -> Unit)? = null,
 )
 
@@ -70,16 +74,26 @@ private fun OptionIcon(option: SelectOption<*>, tile: Dp = 36.dp) {
         Box(Modifier.size(tile), contentAlignment = Alignment.Center) { leading() }
         return
     }
-    val icon = option.icon ?: return
+    if (option.icon == null && option.emoji == null) return
     val c = Halo.colors
     Box(
         Modifier.size(tile).clip(RoundedCornerShape(10.dp)).background(c.surface2),
         contentAlignment = Alignment.Center,
     ) {
+        val icon = option.icon
+        if (icon == null) {
+            // About as big as an icon would be (60 % of the tile).
+            Text(option.emoji.orEmpty(), fontSize = with(LocalDensity.current) { (tile * 0.55f).toSp() })
+            return@Box
+        }
         Icon(
             painterResource(icon),
             contentDescription = null,
-            tint = if (option.iconTinted) c.ink else Color.Unspecified,
+            tint = when {
+                option.iconAccent -> c.accent
+                option.iconTinted -> c.ink
+                else -> Color.Unspecified
+            },
             modifier = Modifier.size(tile * 0.6f),
         )
     }
@@ -111,7 +125,7 @@ internal fun <T> HaloSelect(
             singleLine = true,
             label = { Text(label) },
             textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.ink),
-            leadingIcon = current?.takeIf { it.icon != null || it.leading != null }?.let { option -> { OptionIcon(option, tile = 32.dp) } },
+            leadingIcon = current?.takeIf { it.icon != null || it.emoji != null || it.leading != null }?.let { option -> { OptionIcon(option, tile = 32.dp) } },
             trailingIcon = {
                 Icon(
                     painterResource(R.drawable.ic_halo_chevron),

@@ -63,7 +63,6 @@ internal fun LookSection() {
     val frameOnly = region || choose
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Overline("Hiển thị bản dịch")
         HaloCard(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Segmented(
                 listOf(OverlayStyle.DISPLAY_COVER to "Ghi đè", OverlayStyle.DISPLAY_SELECT to "Tự chọn", OverlayStyle.DISPLAY_REGION to "Khoanh vùng"),

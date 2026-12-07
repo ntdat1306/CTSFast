@@ -39,7 +39,10 @@ data class TranslateSettings(
         private const val KEY_PROMPT = "system_prompt"
         private const val KEY_SLANG = "slang"
         private const val KEY_TEXT_CONTEXT = "text_context"
+        /** The situation picked as an index in the first order (1.29 and 1.30), read once and moved to [KEY_TEXT_SITUATION]. */
         private const val KEY_TEXT_CONTEXT_CHOICE = "text_context_choice"
+        /** The situation picked: an index of [TextTranslate.CONTEXTS] as they are ordered now. */
+        private const val KEY_TEXT_SITUATION = "text_situation"
         private const val KEY_TEXT_TARGET = "text_target"
         private const val KEY_SCREEN_CONTEXT = "screen_context"
 
@@ -100,9 +103,22 @@ data class TranslateSettings(
         fun textContext(context: Context): String = prefs(context).getString(KEY_TEXT_CONTEXT, "").orEmpty()
         fun setTextContext(context: Context, value: String) = prefs(context).edit().putString(KEY_TEXT_CONTEXT, value).apply()
         /** "Dịch câu": which situation is picked, an index of [TextTranslate.CONTEXTS] (the first unless changed). */
-        fun textContextChoice(context: Context): Int =
-            prefs(context).getInt(KEY_TEXT_CONTEXT_CHOICE, 0).coerceIn(0, TextTranslate.CONTEXTS.lastIndex)
-        fun setTextContextChoice(context: Context, value: Int) = prefs(context).edit().putInt(KEY_TEXT_CONTEXT_CHOICE, value).apply()
+        fun textContextChoice(context: Context): Int {
+            val p = prefs(context)
+            val choice = if (p.contains(KEY_TEXT_SITUATION)) {
+                p.getInt(KEY_TEXT_SITUATION, 0)
+            } else {
+                // Saved before Douyin came second (Taobao, Chat, Douyin, Tuỳ chọn): the same situation in today's order.
+                when (val old = p.getInt(KEY_TEXT_CONTEXT_CHOICE, 0)) {
+                    1 -> 2
+                    2 -> 1
+                    else -> old
+                }
+            }
+            return choice.coerceIn(0, TextTranslate.CONTEXTS.lastIndex)
+        }
+        fun setTextContextChoice(context: Context, value: Int) =
+            prefs(context).edit().putInt(KEY_TEXT_SITUATION, value).remove(KEY_TEXT_CONTEXT_CHOICE).apply()
         /** "Dịch câu": the language chosen to translate into (one of [TextTranslate.TARGETS]). */
         /** "Dịch AI": the user's note about what is on the screen ([TranslateEngine.withNote]), kept between uses. */
         fun screenContext(context: Context): String = prefs(context).getString(KEY_SCREEN_CONTEXT, "").orEmpty()

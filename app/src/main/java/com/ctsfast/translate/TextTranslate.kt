@@ -53,8 +53,8 @@ object TextTranslate {
      */
     val CONTEXTS = listOf(
         "Tìm sản phẩm trên Taobao",
-        "Chat với nhà bán hàng",
         "Tìm video trên Douyin",
+        "Chat với nhà bán hàng",
         "Tuỳ chọn",
     )
     val CONTEXT_CUSTOM = CONTEXTS.lastIndex
@@ -62,8 +62,8 @@ object TextTranslate {
     /** What is told to the AI for each of [CONTEXTS]: a whole sentence says the situation best. */
     private val CONTEXT_NOTES = listOf(
         "Tôi đang cần tìm sản phẩm trên Taobao",
-        "Tôi đang chat với nhà bán hàng",
         "Tôi đang tìm kiếm video trên Douyin",
+        "Tôi đang chat với nhà bán hàng",
     )
 
     /** The note sent for the situation picked: its sentence, or what the user typed ([custom]) for [CONTEXT_CUSTOM]. */

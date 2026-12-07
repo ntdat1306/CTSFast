@@ -93,10 +93,63 @@ import com.ctsfast.trigger.TriggerConfig
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-internal fun LazyListScope.bubblePage(refreshTick: Int, power: BubblePower) {
-    item { BubbleLook() }
-    item { BubbleBehaviour(refreshTick, power) }
+/** "Bong bóng": its settings in four groups, each a page of its own, so none is a long scroll. */
+internal fun LazyListScope.bubbleMenu(refreshTick: Int, onNavigate: (SettingsPage?) -> Unit) {
+    item { BubbleMenu(refreshTick, onNavigate) }
     item { KeepAliveTip() }
+}
+
+internal fun LazyListScope.bubbleLookPage() {
+    item { BubbleLook(sizeAndPlace = false) }
+}
+
+internal fun LazyListScope.bubbleSizePage() {
+    item { BubbleLook(sizeAndPlace = true) }
+}
+
+internal fun LazyListScope.bubbleActionsPage(refreshTick: Int, power: BubblePower) {
+    item { BubbleBehaviour(refreshTick, power, actions = true) }
+}
+
+internal fun LazyListScope.bubbleBehaviourPage(refreshTick: Int, power: BubblePower) {
+    item { BubbleBehaviour(refreshTick, power, actions = false) }
+}
+
+/** The four groups, each with what is set in it now. */
+@Composable
+private fun BubbleMenu(refreshTick: Int, onNavigate: (SettingsPage?) -> Unit) {
+    val context = LocalContext.current
+    // Re-read on coming back from a group (navigating bumps the tick).
+    val s = remember(refreshTick) { BubbleSettings.load(context) }
+    val circle = s.style == BubbleSettings.STYLE_CIRCLE
+    val form = if (circle) {
+        "Bong bóng · ${designName(s.design, BubbleSettings.DESIGNS)}"
+    } else {
+        "Thanh mép · ${designName(s.tabDesign, BubbleSettings.TAB_DESIGNS)}"
+    }
+    val place = when {
+        !circle -> "sát mép"
+        s.edgeHidePct > 0 -> "ẩn vào mép"
+        s.edgeHidePct < 0 -> "cách mép"
+        else -> "bám mép"
+    }
+    val groups = listOf(
+        MenuEntry(R.drawable.ic_halo_bubble, true, SettingsPage.BUBBLE_LOOK.title, "$form · ${colorName(s.color) ?: "Màu tuỳ chỉnh"}") {
+            onNavigate(SettingsPage.BUBBLE_LOOK)
+        },
+        MenuEntry(R.drawable.ic_halo_sliders, true, SettingsPage.BUBBLE_SIZE.title, "${s.sizePct}% · $place · đậm ${s.idleOpacityPct}% khi nghỉ") {
+            onNavigate(SettingsPage.BUBBLE_SIZE)
+        },
+        MenuEntry(
+            R.drawable.ic_halo_play, true, SettingsPage.BUBBLE_ACTIONS.title,
+            "Chạm: ${BubbleSettings.actionVerb(s.tapAction)} · Giữ: ${BubbleSettings.actionVerb(s.longPress)}",
+        ) { onNavigate(SettingsPage.BUBBLE_ACTIONS) },
+        MenuEntry(
+            R.drawable.ic_halo_bolt, true, SettingsPage.BUBBLE_BEHAVIOUR.title,
+            "Ẩn khi chụp, kéo để tắt, tự bật",
+        ) { onNavigate(SettingsPage.BUBBLE_BEHAVIOUR) },
+    )
+    MenuCard(groups)
 }
 
 // ---- On / off -----------------------------------------------------------------------------------
@@ -242,9 +295,12 @@ internal fun colorName(choice: Int): String? = when (choice) {
 
 // ---- Look ---------------------------------------------------------------------------------------
 
-/** Preview, style, colour, size and position: one item, as they share the settings they show. */
+/**
+ * The button's look over its preview: its form, design and colour, or ([sizeAndPlace]) its size,
+ * place and opacity. One composable for both, as the preview shows the settings of each.
+ */
 @Composable
-private fun BubbleLook() {
+private fun BubbleLook(sizeAndPlace: Boolean) {
     val context = LocalContext.current
     val prefs = remember { TriggerConfig.prefs(context) }
     var style by remember { mutableIntStateOf(prefs.getInt(BubbleSettings.KEY_STYLE, BubbleSettings.DEFAULT_STYLE)) }
@@ -304,16 +360,17 @@ private fun BubbleLook() {
             size.roundToInt(), opacity.roundToInt(), edgeHide.roundToInt(), design, tabDesign,
         )
 
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            // "Dạng nút", not "Kiểu": the bubble's designs below are "Kiểu 1…3".
-            Overline("Dạng nút")
-            Segmented(
-                listOf(BubbleSettings.STYLE_CIRCLE to "Bong bóng", BubbleSettings.STYLE_EDGE to "Thanh mép"),
-                selected = style,
-            ) {
-                style = it
-                prefs.edit().putInt(BubbleSettings.KEY_STYLE, it).apply()
-            }
+        if (!sizeAndPlace) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // "Dạng nút", not "Kiểu": the bubble's designs below are "Kiểu 1…3".
+                Overline("Dạng nút")
+                Segmented(
+                    listOf(BubbleSettings.STYLE_CIRCLE to "Bong bóng", BubbleSettings.STYLE_EDGE to "Thanh mép"),
+                    selected = style,
+                ) {
+                    style = it
+                    prefs.edit().putInt(BubbleSettings.KEY_STYLE, it).apply()
+                }
         }
 
         // The designs of the chosen style: the bubble's, or the bar's.
@@ -409,7 +466,9 @@ private fun BubbleLook() {
             }
         }
 
-        Section("Kích thước & vị trí", spacing = 22.dp) {
+        }
+
+        if (sizeAndPlace) Section(null, spacing = 22.dp) {
             SliderRow(
                 "Kích thước", "${size.roundToInt()}%", size, BubbleSettings.SIZE_RANGE, step = 5f,
                 onChange = {
@@ -732,7 +791,7 @@ private fun PreviewLine(width: Float, height: Dp, color: Color) {
 // ---- Behaviour ----------------------------------------------------------------------------------
 
 @Composable
-private fun BubbleBehaviour(refreshTick: Int, power: BubblePower) {
+private fun BubbleBehaviour(refreshTick: Int, power: BubblePower, actions: Boolean) {
     val context = LocalContext.current
     val prefs = remember { TriggerConfig.prefs(context) }
     var hideCapture by remember {
@@ -765,129 +824,16 @@ private fun BubbleBehaviour(refreshTick: Int, power: BubblePower) {
     val initial = remember { BubbleSettings.load(context) }
     var tapAction by remember { mutableIntStateOf(initial.tapAction) }
     var longPress by remember { mutableIntStateOf(initial.longPress) }
-    val actions = listOf(tapAction, longPress)
-    val geminiChosen = BubbleSettings.ACTION_GEMINI in actions
-    val translateChosen = BubbleSettings.ACTION_TRANSLATE in actions
+    val gestures = listOf(tapAction, longPress)
+    val geminiChosen = BubbleSettings.ACTION_GEMINI in gestures
+    val translateChosen = BubbleSettings.ACTION_TRANSLATE in gestures
     val translateProblem = remember(refreshTick, translateChosen) { if (translateChosen) com.ctsfast.translate.ScreenTranslate.problem(context) else null }
     // Re-read on resume: the user may just have installed Gemini or changed the default assistant.
     val gemini = remember(refreshTick) { SystemChecks.gemini(context) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Overline("Hành vi")
-        HaloCard {
-            if (!power.canDraw) {
-                Row(
-                    Modifier.fillMaxWidth().padding(RowPadding),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        RowText("Hiển thị trên ứng dụng khác", "Cần quyền này để nút nổi hiện lên")
-                        StatusChip("Chưa cấp", Tone.WARNING)
-                    }
-                    SmallTonalButton("Cấp quyền") { SystemChecks.openOverlayPermissionSettings(context) }
-                }
-                GroupDivider()
-            }
-            SwitchRow(
-                title = "Ẩn nút khỏi ảnh chụp CTS",
-                subtitle = "Chờ nút ẩn hẳn (~1–2 khung hình) rồi mới gọi",
-                checked = hideCapture,
-                onChange = {
-                    hideCapture = it
-                    prefs.edit().putBoolean(BubbleSettings.KEY_HIDE_CAPTURE, it).apply()
-                },
-                padding = RowPadding,
-            )
-            if (hideCapture) {
-                GroupDivider()
-                SwitchRow(
-                    title = "Hiện lại khi CTS đóng",
-                    subtitle = if (restoreOnClose) "Ẩn trong lúc CTS đang mở" else "Tắt: hiện lại sau thời gian cố định",
-                    checked = restoreOnClose,
-                    onChange = { wanted ->
-                        if (wanted && !usageAccess) {
-                            pendingUsageAccess = true
-                            SystemChecks.openUsageAccessSettings(context)
-                        } else {
-                            restoreOnClose = wanted
-                            prefs.edit().putBoolean(BubbleSettings.KEY_RESTORE_ON_CTS_CLOSE, wanted).apply()
-                        }
-                    },
-                    padding = RowPadding,
-                    extra = if (restoreOnClose) {
-                        {
-                            if (usageAccess) {
-                                StatusChip("Quyền dữ liệu sử dụng", Tone.SUCCESS)
-                            } else {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    StatusChip("Chưa cấp quyền dữ liệu sử dụng", Tone.WARNING, Modifier.weight(1f, fill = false))
-                                    SmallTonalButton("Cấp quyền") { SystemChecks.openUsageAccessSettings(context) }
-                                }
-                            }
-                        }
-                    } else {
-                        null
-                    },
-                )
-                if (!restoreOnClose || !usageAccess) {
-                    GroupDivider()
-                    Box(Modifier.padding(RowPadding)) {
-                        SliderRow(
-                            "Hiện lại nút sau khi bấm", "%.1f s".format(restoreMs / 1000f), restoreMs, BubbleSettings.RESTORE_RANGE,
-                            step = 100f,
-                            onChange = { restoreMs = it },
-                            onDone = { prefs.edit().putInt(BubbleSettings.KEY_RESTORE_MS, restoreMs.roundToInt()).apply() },
-                        )
-                    }
-                }
-            }
-            GroupDivider()
-            SwitchRow(
-                title = "Kéo xuống dấu X để tắt",
-                subtitle = "Như bong bóng chat Messenger",
-                checked = dragToDismiss,
-                onChange = {
-                    dragToDismiss = it
-                    prefs.edit().putBoolean(BubbleSettings.KEY_DRAG_DISMISS, it).apply()
-                },
-                padding = RowPadding,
-            )
-            GroupDivider()
-            SwitchRow(
-                title = "Hiện chữ hướng dẫn",
-                subtitle = if (showHints) {
-                    "Chữ dưới dấu X khi kéo, thông báo khi bật/tắt nút nổi"
-                } else {
-                    "Tắt: chỉ còn dấu X, không có chữ; vẫn báo khi có lỗi"
-                },
-                checked = showHints,
-                onChange = {
-                    showHints = it
-                    prefs.edit().putBoolean(BubbleSettings.KEY_SHOW_HINTS, it).apply()
-                },
-                padding = RowPadding,
-            )
-            GroupDivider()
-            SwitchRow(
-                title = "Tự bật sau khi khởi động",
-                subtitle = "Chỉ khi lần trước đang bật",
-                checked = startOnBoot,
-                onChange = {
-                    startOnBoot = it
-                    prefs.edit().putBoolean(BubbleSettings.KEY_START_ON_BOOT, it).apply()
-                },
-                padding = RowPadding,
-            )
-            if (QsTiles.canRequestAdd) {
-                GroupDivider()
-                NavRow("Thêm ô vào Trung tâm điều khiển", "Bật/tắt nút nổi ngay từ Quick Settings", onClick = {
-                    QsTiles.requestAddBubbleTile(context) { message ->
-                        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
-                    }
-                })
-            }
-            GroupDivider()
+    // "Thao tác" ([actions]): what a tap and a hold do. "Hành vi": everything else about how it behaves.
+    HaloCard {
+        if (actions) {
             ActionChoice("Chạm nút nổi", tapAction) {
                 tapAction = it
                 prefs.edit().putInt(BubbleSettings.KEY_TAP_ACTION, it).apply()
@@ -913,10 +859,123 @@ private fun BubbleBehaviour(refreshTick: Int, power: BubblePower) {
             }
             GroupDivider()
             RowText(
-                "Thao tác",
-                "Chạm: ${BubbleSettings.actionVerb(tapAction)} · Giữ: ${BubbleSettings.actionVerb(longPress)} · Kéo: di chuyển",
+                "Kéo nút nổi",
+                "Di chuyển nút đến chỗ khác trên màn hình",
                 Modifier.padding(RowPadding),
             )
+            return@HaloCard
+        }
+        if (!power.canDraw) {
+            Row(
+                Modifier.fillMaxWidth().padding(RowPadding),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    RowText("Hiển thị trên ứng dụng khác", "Cần quyền này để nút nổi hiện lên")
+                    StatusChip("Chưa cấp", Tone.WARNING)
+                }
+                SmallTonalButton("Cấp quyền") { SystemChecks.openOverlayPermissionSettings(context) }
+            }
+            GroupDivider()
+        }
+        SwitchRow(
+            title = "Ẩn nút khỏi ảnh chụp CTS",
+            subtitle = "Chờ nút ẩn hẳn (~1–2 khung hình) rồi mới gọi",
+            checked = hideCapture,
+            onChange = {
+                hideCapture = it
+                prefs.edit().putBoolean(BubbleSettings.KEY_HIDE_CAPTURE, it).apply()
+            },
+            padding = RowPadding,
+        )
+        if (hideCapture) {
+            GroupDivider()
+            SwitchRow(
+                title = "Hiện lại khi CTS đóng",
+                subtitle = if (restoreOnClose) "Ẩn trong lúc CTS đang mở" else "Tắt: hiện lại sau thời gian cố định",
+                checked = restoreOnClose,
+                onChange = { wanted ->
+                    if (wanted && !usageAccess) {
+                        pendingUsageAccess = true
+                        SystemChecks.openUsageAccessSettings(context)
+                    } else {
+                        restoreOnClose = wanted
+                        prefs.edit().putBoolean(BubbleSettings.KEY_RESTORE_ON_CTS_CLOSE, wanted).apply()
+                    }
+                },
+                padding = RowPadding,
+                extra = if (restoreOnClose) {
+                    {
+                        if (usageAccess) {
+                            StatusChip("Quyền dữ liệu sử dụng", Tone.SUCCESS)
+                        } else {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                StatusChip("Chưa cấp quyền dữ liệu sử dụng", Tone.WARNING, Modifier.weight(1f, fill = false))
+                                SmallTonalButton("Cấp quyền") { SystemChecks.openUsageAccessSettings(context) }
+                            }
+                        }
+                    }
+                } else {
+                    null
+                },
+            )
+            if (!restoreOnClose || !usageAccess) {
+                GroupDivider()
+                Box(Modifier.padding(RowPadding)) {
+                    SliderRow(
+                        "Hiện lại nút sau khi bấm", "%.1f s".format(restoreMs / 1000f), restoreMs, BubbleSettings.RESTORE_RANGE,
+                        step = 100f,
+                        onChange = { restoreMs = it },
+                        onDone = { prefs.edit().putInt(BubbleSettings.KEY_RESTORE_MS, restoreMs.roundToInt()).apply() },
+                    )
+                }
+            }
+        }
+        GroupDivider()
+        SwitchRow(
+            title = "Kéo xuống dấu X để tắt",
+            subtitle = "Như bong bóng chat Messenger",
+            checked = dragToDismiss,
+            onChange = {
+                dragToDismiss = it
+                prefs.edit().putBoolean(BubbleSettings.KEY_DRAG_DISMISS, it).apply()
+            },
+            padding = RowPadding,
+        )
+        GroupDivider()
+        SwitchRow(
+            title = "Hiện chữ hướng dẫn",
+            subtitle = if (showHints) {
+                "Chữ dưới dấu X khi kéo, thông báo khi bật/tắt nút nổi"
+            } else {
+                "Tắt: chỉ còn dấu X, không có chữ; vẫn báo khi có lỗi"
+            },
+            checked = showHints,
+            onChange = {
+                showHints = it
+                prefs.edit().putBoolean(BubbleSettings.KEY_SHOW_HINTS, it).apply()
+            },
+            padding = RowPadding,
+        )
+        GroupDivider()
+        SwitchRow(
+            title = "Tự bật sau khi khởi động",
+            subtitle = "Chỉ khi lần trước đang bật",
+            checked = startOnBoot,
+            onChange = {
+                startOnBoot = it
+                prefs.edit().putBoolean(BubbleSettings.KEY_START_ON_BOOT, it).apply()
+            },
+            padding = RowPadding,
+        )
+        if (QsTiles.canRequestAdd) {
+            GroupDivider()
+            NavRow("Thêm ô vào Trung tâm điều khiển", "Bật/tắt nút nổi ngay từ Quick Settings", onClick = {
+                QsTiles.requestAddBubbleTile(context) { message ->
+                    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                }
+            })
         }
     }
 }

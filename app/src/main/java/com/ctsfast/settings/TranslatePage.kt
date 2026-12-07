@@ -68,6 +68,7 @@ import com.ctsfast.translate.AiApi
 import com.ctsfast.translate.ApiFormat
 import com.ctsfast.translate.Languages
 import com.ctsfast.translate.Providers
+import com.ctsfast.translate.OverlayStyle
 import com.ctsfast.translate.ScreenCaptureService
 import com.ctsfast.translate.ScreenReader
 import com.ctsfast.translate.ScreenTranslate
@@ -81,22 +82,84 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
-/** "Dịch AI": readiness, the AI provider and its API, the language, and how the screen is read. */
-internal fun LazyListScope.translatePage(refreshTick: Int) {
+/**
+ * "Dịch AI": what it still needs, then its settings in four groups, each a page of its own (the AI
+ * provider and its API; the language and the prompt; how the translation shows; how the screen
+ * is read), so none is a long scroll.
+ */
+internal fun LazyListScope.translateMenu(refreshTick: Int, onNavigate: (SettingsPage?) -> Unit) {
     item { TranslateReadiness(refreshTick) }
-    item { ProviderSection() }
-    item { QuotaSection(refreshTick) }
-    item { LanguageSection() }
-    item { PromptSection() }
-    item { LookSection() }
-    item { SourceSection() }
-    item { ModelsSection(refreshTick) }
+    item { TranslateMenu(refreshTick, onNavigate) }
     item {
         Hint(
             "Khi bạn yêu cầu dịch, chữ đang hiện trên màn hình được gửi tới nhà cung cấp AI đã chọn, " +
                 "bằng API key của bạn. Ô mật khẩu luôn được bỏ qua. Không có gì được gửi đi khi bạn không dịch.",
         )
     }
+}
+
+internal fun LazyListScope.aiProviderPage(refreshTick: Int) {
+    item { ProviderSection() }
+    item { QuotaSection(refreshTick) }
+}
+
+internal fun LazyListScope.aiLanguagePage() {
+    item { LanguageSection() }
+    item { PromptSection() }
+}
+
+internal fun LazyListScope.aiLookPage() {
+    item { LookSection() }
+}
+
+internal fun LazyListScope.aiScreenPage(refreshTick: Int) {
+    item { SourceSection() }
+    item { ModelsSection(refreshTick) }
+}
+
+/** The four groups, each with what is set in it now. */
+@Composable
+private fun TranslateMenu(refreshTick: Int, onNavigate: (SettingsPage?) -> Unit) {
+    val context = LocalContext.current
+    // Re-read on coming back from a group (navigating bumps the tick).
+    val s = remember(refreshTick) { TranslateSettings.load(context) }
+    val promptEdited = remember(refreshTick) { TranslateSettings.prompt(context) != TranslateEngine.DEFAULT_PROMPT }
+    val display = remember(refreshTick) {
+        when (TranslateSettings.overlayStyle(context).display) {
+            OverlayStyle.DISPLAY_SELECT -> "Tự chọn đoạn cần dịch"
+            OverlayStyle.DISPLAY_REGION -> "Khoanh vùng"
+            else -> "Ghi đè lên chữ gốc"
+        }
+    }
+    val script = when (s.ocrScript) {
+        TranslateSettings.SCRIPT_LATIN -> "Đọc chữ Latin, ngay trên máy"
+        TranslateSettings.SCRIPT_CHINESE -> "Đọc chữ Trung, ngay trên máy"
+        else -> "Tự nhận loại chữ, đọc ngay trên máy"
+    }
+    // Titled, as the checklist above it is.
+    MenuGroup(
+        "Cài đặt",
+        listOf(
+            MenuEntry(
+                R.drawable.ic_halo_sparkle, true, SettingsPage.AI_PROVIDER.title,
+                if (TranslateSettings.configured(s.provider)) {
+                    "${s.provider.preset.label} · ${s.provider.model.ifBlank { "không đặt model" }}"
+                } else {
+                    "Chưa nhập API key"
+                },
+            ) { onNavigate(SettingsPage.AI_PROVIDER) },
+            MenuEntry(
+                R.drawable.ic_halo_translate, true, SettingsPage.AI_LANGUAGE.title,
+                "Sang ${s.target.label} · câu lệnh ${if (promptEdited) "đã sửa" else "mặc định"}",
+            ) { onNavigate(SettingsPage.AI_LANGUAGE) },
+            MenuEntry(R.drawable.ic_halo_eye, true, SettingsPage.AI_LOOK.title, "$display · màu và độ đậm") {
+                onNavigate(SettingsPage.AI_LOOK)
+            },
+            MenuEntry(R.drawable.ic_halo_notes, true, SettingsPage.AI_SCREEN.title, script) {
+                onNavigate(SettingsPage.AI_SCREEN)
+            },
+        ),
+    )
 }
 
 // ---- Readiness ----------------------------------------------------------------------------------
@@ -149,7 +212,7 @@ private fun TranslateReadiness(refreshTick: Int) {
             }
             CheckRow(
                 "API của AI",
-                if (apiReady) "${config.preset.label} · ${config.model.ifBlank { "không đặt model" }}" else "Chưa nhập API key (phần bên dưới)",
+                if (apiReady) "${config.preset.label} · ${config.model.ifBlank { "không đặt model" }}" else "Chưa nhập API key: mở Nhà cung cấp AI bên dưới",
                 apiReady,
             )
             CheckRow(
@@ -203,7 +266,6 @@ private fun ProviderSection() {
     val custom = preset.format == ApiFormat.CUSTOM
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Overline("Nhà cung cấp AI", trailing = preset.label, trailingColor = Halo.colors.ink)
         HaloCard(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             // A select rather than a row of chips: the list is long, and each entry says more.
             HaloSelect(
@@ -768,7 +830,6 @@ private fun SourceSection() {
     val initial = remember { TranslateSettings.load(context) }
     var script by remember { mutableIntStateOf(initial.ocrScript) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Overline("Đọc màn hình")
         HaloCard(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             // One way only: the screen capture (no choice to make, just how it works).
             Hint(

@@ -12,7 +12,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -21,7 +20,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
@@ -67,8 +65,8 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.ctsfast.R
 import com.ctsfast.settings.Halo
 import com.ctsfast.settings.HaloTheme
@@ -143,7 +141,7 @@ private fun TextTranslateSheet(given: Pair<Int, String>?, onClose: () -> Unit) {
     val ready = TranslateSettings.configured(settings.provider)
 
     fun openSettings() {
-        runCatching { context.startActivity(SettingsActivity.intent(context, SettingsPage.TRANSLATE)) }
+        runCatching { context.startActivity(SettingsActivity.intent(context, SettingsPage.AI_PROVIDER)) }
         onClose()
     }
 
@@ -248,7 +246,7 @@ private fun TextTranslateSheet(given: Pair<Int, String>?, onClose: () -> Unit) {
             HaloSelect(
                 label = "Dịch sang",
                 options = TextTranslate.TARGETS.map { lang ->
-                    SelectOption(lang.code, lang.label, leading = { Text(TextTranslate.flag(lang), fontSize = 22.sp) })
+                    SelectOption(lang.code, lang.label, emoji = TextTranslate.flag(lang))
                 },
                 selected = target.code,
                 sheetTitle = "Dịch sang",
@@ -264,9 +262,8 @@ private fun TextTranslateSheet(given: Pair<Int, String>?, onClose: () -> Unit) {
                 label = "Ngữ cảnh",
                 options = TextTranslate.CONTEXTS.mapIndexed { i, label ->
                     // Each its coloured tile (Taobao's and Douyin's own logos), filling the icon's place.
-                    SelectOption(i, label, leading = {
-                        Image(painterResource(CONTEXT_LOGOS[i]), contentDescription = null, modifier = Modifier.fillMaxSize())
-                    })
+                    // The brands in their own colours; "Tuỳ chọn" (a pencil) in the app's.
+                    SelectOption(i, label, icon = CONTEXT_LOGOS[i], iconAccent = i == TextTranslate.CONTEXT_CUSTOM)
                 },
                 selected = situation,
                 sheetTitle = "Bạn đang làm gì?",
@@ -286,12 +283,12 @@ private fun TextTranslateSheet(given: Pair<Int, String>?, onClose: () -> Unit) {
                         about = it.take(TextTranslate.CONTEXT_MAX)
                         TranslateSettings.setTextContext(context, about)
                     },
-                    placeholder = { Text("Ví dụ: Tôi đang hỏi về phí vận chuyển", color = c.ink2.copy(alpha = 0.7f)) },
-                    // Like the text to translate below (Enter starts a new line), up to 3 lines; a
-                    // longer one scrolls up and down inside the field.
-                    minLines = 1,
-                    maxLines = 3,
-                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = true),
+                    // One line, and so is the hint: a hint on two lines made the field shrink on typing.
+                    placeholder = {
+                        Text("Ví dụ: hỏi về phí vận chuyển", color = c.ink2.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = true, imeAction = ImeAction.Done),
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.ink),
                     shape = RoundedCornerShape(14.dp),
                     colors = fieldColors(),
@@ -385,7 +382,7 @@ private fun TextTranslateSheet(given: Pair<Int, String>?, onClose: () -> Unit) {
 private const val RESULT_LINES = 3
 
 /** The tiles of [TextTranslate.CONTEXTS], in order. */
-private val CONTEXT_LOGOS = listOf(R.drawable.ic_ctx_taobao, R.drawable.ic_ctx_chat, R.drawable.ic_ctx_douyin, R.drawable.ic_ctx_custom)
+private val CONTEXT_LOGOS = listOf(R.drawable.ic_ctx_taobao, R.drawable.ic_ctx_douyin, R.drawable.ic_ctx_chat, R.drawable.ic_ctx_custom)
 
 @Composable
 private fun fieldColors() = Halo.colors.let { c ->

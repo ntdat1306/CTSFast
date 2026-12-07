@@ -79,10 +79,10 @@ class TextTranslateTest {
 
     @Test
     fun eachSituationPickedIsToldToTheAiAsAWholeSentence() {
-        assertEquals(listOf("Tìm sản phẩm trên Taobao", "Chat với nhà bán hàng", "Tìm video trên Douyin", "Tuỳ chọn"), TextTranslate.CONTEXTS)
+        assertEquals(listOf("Tìm sản phẩm trên Taobao", "Tìm video trên Douyin", "Chat với nhà bán hàng", "Tuỳ chọn"), TextTranslate.CONTEXTS)
         assertEquals("Tôi đang cần tìm sản phẩm trên Taobao", TextTranslate.contextNote(0, "ignored"))
-        assertEquals("Tôi đang chat với nhà bán hàng", TextTranslate.contextNote(1, "ignored"))
-        assertEquals("Tôi đang tìm kiếm video trên Douyin", TextTranslate.contextNote(2, "ignored"))
+        assertEquals("Tôi đang tìm kiếm video trên Douyin", TextTranslate.contextNote(1, "ignored"))
+        assertEquals("Tôi đang chat với nhà bán hàng", TextTranslate.contextNote(2, "ignored"))
         // "Tuỳ chọn": what the user typed, as it is.
         assertEquals("Hỏi về phí ship", TextTranslate.contextNote(TextTranslate.CONTEXT_CUSTOM, "Hỏi về phí ship"))
         assertEquals("", TextTranslate.contextNote(TextTranslate.CONTEXT_CUSTOM, ""))
@@ -102,8 +102,8 @@ class TextTranslateTest {
             TextTranslate.translate(engine, "Còn hàng không", deepseek, TextTranslate.CHINESE, slang = false, context = note)
         }
         assertTrue(systems[0].contains("Note: <<Tôi đang cần tìm sản phẩm trên Taobao>>"))
-        assertTrue(systems[1].contains("Note: <<Tôi đang chat với nhà bán hàng>>"))
-        assertTrue(systems[2].contains("Note: <<Tôi đang tìm kiếm video trên Douyin>>"))
+        assertTrue(systems[1].contains("Note: <<Tôi đang tìm kiếm video trên Douyin>>"))
+        assertTrue(systems[2].contains("Note: <<Tôi đang chat với nhà bán hàng>>"))
         // The user's own words, a line break and all, as one line.
         assertTrue(systems[3].contains("Note: <<Đang hỏi về phí vận chuyển>>"))
     }
