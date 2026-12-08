@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.ctsfast.translate
 
+import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -72,6 +73,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ctsfast.R
@@ -116,26 +118,33 @@ class TextTranslateActivity : ComponentActivity() {
         if (savedInstanceState == null) take(intent)
         setContent {
             HaloTheme(glass = true) {
-                TextTranslateSheet(given, onClose = ::finish, onPull = ::pull, onLetGo = ::letGo)
+                TextTranslateSheet(given, bottom = bottomRoom(), onClose = ::finish, onPull = ::pull, onLetGo = ::letGo)
             }
         }
         // After the content: the window's frame (its decor) exists by then, which the blur needs.
         setUpWindow()
     }
 
-    /** A floating pane: inset from the screen's sides and bottom, above the keyboard, its corners round. */
+    /**
+     * A bottom sheet as Android's own: the screen's full width, against its bottom edge, behind
+     * the navigation bar, its top corners round. The blur behind a window rounds all four of its
+     * corners alike, so the window reaches below the screen by its corners' radius: the bottom
+     * ones are off the screen.
+     */
     private fun setUpWindow() {
         val density = resources.displayMetrics.density
-        val margin = (MARGIN_DP * density).roundToInt()
+        val corner = (CORNER_DP * density).roundToInt()
         window.setGravity(Gravity.BOTTOM)
-        window.setLayout(resources.displayMetrics.widthPixels - 2 * margin, WindowManager.LayoutParams.WRAP_CONTENT)
+        window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT)
+        window.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
         window.attributes = window.attributes.apply {
-            y = margin
+            y = -corner
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                fitInsetsTypes = WindowInsets.Type.systemBars() or WindowInsets.Type.ime()
+                // Above the keyboard when it is up; over the navigation bar, not above it.
+                fitInsetsTypes = WindowInsets.Type.statusBars() or WindowInsets.Type.ime()
             }
         }
-        pane.cornerRadius = CORNER_DP * density
+        pane.cornerRadius = corner.toFloat()
         window.setBackgroundDrawable(pane)
         paintPane(blurred = false)
         // The glass turned off on the "Giao diện" page: a plain, solid sheet, nothing blurred.
@@ -155,6 +164,23 @@ class TextTranslateActivity : ComponentActivity() {
         val systemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         val style = glassStyle(Appearance.palette, Appearance.isDark(systemDark), Appearance.glass)
         pane.setColor((if (blurred) style.tint else style.solid).toArgb())
+    }
+
+    /**
+     * The room the content leaves at the bottom: the part of the window below the screen, and the
+     * navigation bar it lies behind.
+     */
+    private fun bottomRoom(): Dp {
+        val density = resources.displayMetrics.density
+        val bar = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            windowManager.currentWindowMetrics.windowInsets
+                .getInsets(WindowInsets.Type.navigationBars() or WindowInsets.Type.displayCutout()).bottom
+        } else {
+            @SuppressLint("DiscouragedApi", "InternalInsetResource")
+            val id = resources.getIdentifier("navigation_bar_height", "dimen", "android")
+            if (id != 0) resources.getDimensionPixelSize(id) else 0
+        }
+        return (CORNER_DP + bar / density).dp
     }
 
     /** The sheet follows a finger pulling it down. */
@@ -199,10 +225,8 @@ class TextTranslateActivity : ComponentActivity() {
     private companion object {
         /** A selection longer than this is cut: a sentence or a message is meant, not a page. */
         const val MAX_GIVEN = 4000
-        /** The gap between the sheet and the screen's sides and bottom. */
-        const val MARGIN_DP = 8
-        /** The sheet's corners, round like a phone's screen (as iOS's floating sheets). */
-        const val CORNER_DP = 32f
+        /** The sheet's top corners, as Material 3's bottom sheets. */
+        const val CORNER_DP = 28f
         /** How much the screen behind is blurred. */
         const val BLUR_DP = 28
         /** A swipe down this fast (px/s) closes the sheet, however short. */
@@ -211,11 +235,13 @@ class TextTranslateActivity : ComponentActivity() {
 }
 
 /** The sheet's corners, as the window's (see [TextTranslateActivity]). */
-private val SheetShape = RoundedCornerShape(32.dp)
+private val SheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 
 @Composable
 private fun TextTranslateSheet(
     given: Pair<Int, String>?,
+    /** Kept clear below the content: the window's part off the screen and the navigation bar. */
+    bottom: Dp,
     onClose: () -> Unit,
     onPull: (Float) -> Unit,
     onLetGo: (Float) -> Unit,
@@ -280,12 +306,14 @@ private fun TextTranslateSheet(
                 .fillMaxWidth()
                 .clip(SheetShape)
                 // The pane's edge catching the light, and a sheen across its top.
-                .border(1.2.dp, glassRim(glass), SheetShape)
+                // Lit along the top, fading down the sides: the sheet's other edges are the screen's.
+                .border(1.2.dp, Brush.verticalGradient(listOf(glass.rimLight, Color.Transparent), endY = with(LocalDensity.current) { 72.dp.toPx() }), SheetShape)
                 .drawBehind {
                     drawRect(Brush.verticalGradient(listOf(glass.sheen, Color.Transparent), endY = 64.dp.toPx()))
                 }
                 // A touch on the sheet itself, outside its fields and buttons, puts the keyboard away.
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { focus.clearFocus() }
+                .padding(bottom = bottom)
                 .verticalScroll(rememberScrollState())
                 .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -303,7 +331,7 @@ private fun TextTranslateSheet(
                 Box(
                     Modifier
                         .align(Alignment.CenterHorizontally)
-                        .padding(top = 8.dp, bottom = 10.dp)
+                        .padding(top = 16.dp, bottom = 16.dp)
                         .size(width = 36.dp, height = 5.dp)
                         .clip(CircleShape)
                         .background(c.ink2.copy(alpha = 0.35f)),
@@ -612,3 +640,4 @@ private fun clipboardText(context: Context): String =
         context.getSystemService(ClipboardManager::class.java)?.primaryClip?.takeIf { it.itemCount > 0 }
             ?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
     }.getOrDefault("").trim()
+
