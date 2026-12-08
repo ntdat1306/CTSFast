@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.ctsfast.R
 import com.ctsfast.translate.glass
+import com.ctsfast.translate.glassButton
 import com.ctsfast.translate.glassRim
 import com.ctsfast.translate.TextTranslate
 
@@ -219,8 +220,7 @@ private fun SheetPreviewSection() {
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .clip(CircleShape)
-                        .background(Brush.horizontalGradient(glass.button))
+                        .glassButton(glass, CircleShape)
                         .padding(vertical = 10.dp),
                     contentAlignment = Alignment.Center,
                 ) {

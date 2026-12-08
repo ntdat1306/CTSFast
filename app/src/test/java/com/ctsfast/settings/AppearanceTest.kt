@@ -41,8 +41,11 @@ class AppearanceTest {
                 val name = "${palette.id} dark=$dark"
                 assertTrue("$name ink", contrast(g.ink, g.surface) >= 7f)
                 assertTrue("$name hints", contrast(g.ink2, g.surface) >= 4.5f)
-                // The button's text on both ends of its gradient.
-                for (end in glow.button) assertTrue("$name button", contrast(glow.onButton, end.compositeOver(g.surface)) >= 4.5f)
+                // The button's text on the button, glass or plain, over the sheet.
+                for (on in listOf(true, false)) {
+                    val s = glassStyle(palette, dark, on)
+                    assertTrue("$name button on=$on", contrast(s.onButton, s.button.compositeOver(g.surface)) >= 4.5f)
+                }
             }
         }
     }

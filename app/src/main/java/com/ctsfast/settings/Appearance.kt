@@ -165,11 +165,11 @@ internal fun glassColors(palette: Palette, dark: Boolean): HaloColors =
  * The "Dịch câu" sheet as a pane of liquid glass, as on iOS: the screen behind blurred through
  * a [tint] ([solid] where the phone cannot blur), its controls clear glass ([fill]) and its edges
  * catching the light, bright at the top left ([rimLight]) and faint at the bottom right
- * ([rimShade]), with a [sheen] across the top. The "Dịch" button is glass tinted with the accent
- * ([button], text [onButton]); [frame] rims the translation.
+ * ([rimShade]), with a [sheen] across the top. The "Dịch" button is glass tinted with the accent,
+ * one colour a little see-through ([button], text [onButton]); [frame] rims the translation.
  *
  * Without the glass ([on] false: turned off on the "Giao diện" page) the same parts are plain: a
- * solid pane, lightly shaded controls with an even hairline, no sheen.
+ * solid pane, lightly shaded controls with an even hairline, no sheen, a solid button.
  */
 internal class GlassStyle(
     val tint: Color,
@@ -178,7 +178,7 @@ internal class GlassStyle(
     val rimLight: Color,
     val rimShade: Color,
     val sheen: Color,
-    val button: List<Color>,
+    val button: Color,
     val onButton: Color,
     val frame: Color,
 )
@@ -197,7 +197,7 @@ internal fun glassStyle(palette: Palette, dark: Boolean, on: Boolean = true): Gl
             rimLight = shade.copy(alpha = 0.12f),
             rimShade = shade.copy(alpha = 0.12f),
             sheen = Color.Transparent,
-            button = lit.button,
+            button = lit.button.copy(alpha = 1f),
             onButton = lit.onButton,
             frame = lit.frame,
         )
@@ -211,7 +211,7 @@ internal fun glassStyle(palette: Palette, dark: Boolean, on: Boolean = true): Gl
             rimLight = Color.White.copy(alpha = 0.5f),
             rimShade = Color.White.copy(alpha = 0.12f),
             sheen = Color.White.copy(alpha = 0.08f),
-            button = listOf(lerp(pale, deep, 0.12f), pale),
+            button = pale.copy(alpha = 0.9f),
             onButton = deep,
             frame = pale,
         )
@@ -225,7 +225,7 @@ internal fun glassStyle(palette: Palette, dark: Boolean, on: Boolean = true): Gl
             rimLight = Color.White,
             rimShade = Color.White.copy(alpha = 0.45f),
             sheen = Color.White.copy(alpha = 0.45f),
-            button = listOf(accent, lerp(accent, deep, 0.28f)),
+            button = lerp(accent, deep, 0.12f).copy(alpha = 0.9f),
             onButton = Color.White,
             frame = accent,
         )

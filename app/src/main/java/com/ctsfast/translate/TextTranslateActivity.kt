@@ -200,7 +200,7 @@ class TextTranslateActivity : ComponentActivity() {
         /** A selection longer than this is cut: a sentence or a message is meant, not a page. */
         const val MAX_GIVEN = 4000
         /** The gap between the sheet and the screen's sides and bottom. */
-        const val MARGIN_DP = 10
+        const val MARGIN_DP = 8
         /** The sheet's corners, round like a phone's screen (as iOS's floating sheets). */
         const val CORNER_DP = 32f
         /** How much the screen behind is blurred. */
@@ -369,7 +369,7 @@ private fun TextTranslateSheet(
                         if (result.isNotEmpty()) run()
                     }
                 }
-                Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp).background(c.line))
+                Box(Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(0.5.dp).background(c.line))
                 HaloSelect(
                     label = "Ngữ cảnh",
                     // Words only: the situations need no pictures.
@@ -482,30 +482,31 @@ private fun TextTranslateSheet(
 @Composable
 private fun ChoiceRow(label: String, value: String, emoji: String?, onClick: () -> Unit) {
     val c = Halo.colors
+    // The name the left half, the value (flag, words, arrows) the right half: a long value
+    // starts at the middle of the box and is cut with "…".
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 50.dp)
             .clickable(role = Role.DropdownList, onClick = onClick)
-            .padding(start = 16.dp, end = 12.dp),
+            .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(label, style = MaterialTheme.typography.bodyLarge, color = c.ink)
-        // The value takes all the room the name leaves, set to the right.
+        Text(label, Modifier.weight(1f).padding(end = 8.dp), style = MaterialTheme.typography.bodyLarge, color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
             if (emoji != null) Text(emoji, fontSize = 16.sp)
             Text(
                 value,
+                Modifier.weight(1f, fill = false),
                 style = MaterialTheme.typography.bodyLarge,
                 color = c.ink2,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-        }
-        Column {
+            Column {
             Icon(painterResource(R.drawable.ic_halo_chevron), contentDescription = null, tint = c.ink2, modifier = Modifier.size(12.dp).rotate(-90f))
-            Icon(painterResource(R.drawable.ic_halo_chevron), contentDescription = null, tint = c.ink2, modifier = Modifier.size(12.dp).rotate(90f))
+                Icon(painterResource(R.drawable.ic_halo_chevron), contentDescription = null, tint = c.ink2, modifier = Modifier.size(12.dp).rotate(90f))
+            }
         }
     }
 }
@@ -563,13 +564,7 @@ private fun TranslateButton(glass: GlassStyle, lit: Boolean, busy: Boolean, enab
             .height(48.dp)
             .then(
                 if (lit) {
-                    Modifier
-                        .clip(CircleShape)
-                        .background(Brush.horizontalGradient(glass.button))
-                        .drawBehind {
-                            drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.28f), Color.Transparent), endY = size.height * 0.55f))
-                        }
-                        .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.6f), Color.White.copy(alpha = 0.05f))), CircleShape)
+                    Modifier.glassButton(glass, CircleShape)
                 } else {
                     Modifier.glass(glass, CircleShape)
                 },

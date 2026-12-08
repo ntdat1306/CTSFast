@@ -67,6 +67,32 @@ internal fun Modifier.glass(style: GlassStyle, shape: Shape, fill: Color = style
     clip(shape).background(fill).border(rim, edge ?: glassRim(style), shape)
 
 /**
+ * A button of glass tinted with the accent, as iOS's prominent glass buttons: one colour a little
+ * see-through ([GlassStyle.button]), the light caught in a sheen across its top and thrown back
+ * faintly at its bottom, and its rim lit at the top left and the bottom right. Without the glass
+ * (no [GlassStyle.sheen]), a plain solid button.
+ */
+internal fun Modifier.glassButton(style: GlassStyle, shape: Shape): Modifier {
+    val plain = clip(shape).background(style.button)
+    if (style.sheen.alpha == 0f) return plain
+    return plain
+        .drawBehind {
+            drawRect(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.34f), 0.5f to Color.Transparent))
+            drawRect(Brush.verticalGradient(0.62f to Color.Transparent, 1f to Color.White.copy(alpha = 0.14f)))
+        }
+        .border(
+            1.dp,
+            Brush.linearGradient(
+                0f to Color.White.copy(alpha = 0.75f),
+                0.45f to Color.White.copy(alpha = 0.08f),
+                0.65f to Color.White.copy(alpha = 0.08f),
+                1f to Color.White.copy(alpha = 0.4f),
+            ),
+            shape,
+        )
+}
+
+/**
  * Where the translation will be, while it is being made: two lines of a light sweeping across.
  * With animations off, they stand still, half lit.
  */
