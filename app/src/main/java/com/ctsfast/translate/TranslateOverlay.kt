@@ -40,6 +40,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.ctsfast.R
+import com.ctsfast.settings.Appearance
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -71,6 +72,12 @@ class TranslateOverlay(
     private val density = context.resources.displayMetrics.density
     private val dark = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
     private val c = if (dark) DARK else LIGHT
+    /**
+     * Glass on the floating panels (the bar, the status pill, the card, the choice's toolbar and
+     * the folded bar's button): "Hiệu ứng kính" on the "Giao diện" page. The full pages (context,
+     * note) stay plain.
+     */
+    private val glass = Appearance.run { ensureLoaded(context); glass }
     private val font = runCatching { context.resources.getFont(R.font.be_vietnam_pro_medium) }.getOrDefault(Typeface.DEFAULT)
     private val fontBold = runCatching { context.resources.getFont(R.font.be_vietnam_pro_semibold) }.getOrDefault(Typeface.DEFAULT_BOLD)
 
@@ -303,7 +310,7 @@ class TranslateOverlay(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             // Slim, as the phone's own text toolbar: words side by side, thin rules between.
-            background = rounded(c.surface, 18 * density)
+            background = panel(c.surface, 18 * density)
             elevation = 6 * density
             setPadding(dp(2), dp(2), dp(2), dp(2))
             isClickable = true
@@ -869,7 +876,7 @@ class TranslateOverlay(
     private fun buildStatus() {
         status.orientation = LinearLayout.VERTICAL
         status.gravity = Gravity.CENTER_HORIZONTAL
-        status.background = rounded(c.surface, 22 * density)
+        status.background = panel(c.surface, 22 * density)
         status.elevation = 8 * density
         status.setPadding(dp(18), dp(12), dp(18), dp(12))
         val row = LinearLayout(context).apply {
@@ -920,7 +927,7 @@ class TranslateOverlay(
         // the actions: "Dịch" while nothing is translated yet, the context, fold, ✕.
         bar.orientation = LinearLayout.VERTICAL
         bar.gravity = Gravity.CENTER_HORIZONTAL
-        bar.background = rounded(c.surface, 24 * density)
+        bar.background = panel(c.surface, 24 * density)
         bar.elevation = 10 * density
         bar.setPadding(dp(8), dp(8), dp(8), dp(8))
         bar.visibility = View.GONE
@@ -988,7 +995,7 @@ class TranslateOverlay(
             rotation = -90f
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             setPadding(dp(14), dp(14), dp(14), dp(14))
-            background = pressable(c.surface, 24 * density)
+            background = pressablePanel(c.surface, 24 * density)
             elevation = 10 * density
             contentDescription = "Hiện thanh công cụ. Kéo để dời chỗ"
             visibility = View.GONE
@@ -1241,7 +1248,7 @@ class TranslateOverlay(
         status.visibility = View.GONE
         val view = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(c.surface, 20 * density)
+            background = panel(c.surface, 20 * density)
             elevation = 12 * density
             setPadding(dp(18), dp(14), dp(10), dp(10))
             isClickable = true
@@ -2112,6 +2119,27 @@ class TranslateOverlay(
         cornerRadius = radius
     }
 
+    /** A floating panel's background: glass ([GlassPanelDrawable]) or, with the glass off, plain [color]. */
+    private fun panel(color: Int, radius: Float): android.graphics.drawable.Drawable =
+        if (!glass) {
+            rounded(color, radius)
+        } else {
+            GlassPanelDrawable(
+                fill = (color and 0x00FFFFFF) or (GLASS_ALPHA shl 24),
+                rimLight = if (dark) 0x80FFFFFF.toInt() else 0xFFFFFFFF.toInt(),
+                rimShade = if (dark) 0x1FFFFFFF else 0x29000000,
+                sheen = if (dark) 0x14FFFFFF else 0x8CFFFFFF.toInt(),
+                radius = radius,
+                rimWidth = 1.2f * density,
+                sheenDepth = 44 * density,
+            )
+        }
+
+    /** [panel], with the ripple of a touch. */
+    private fun pressablePanel(color: Int, radius: Float) = android.graphics.drawable.RippleDrawable(
+        android.content.res.ColorStateList.valueOf(c.ripple), panel(color, radius), rounded(Color.BLACK, radius),
+    )
+
     private fun pressable(color: Int, radius: Float) = android.graphics.drawable.RippleDrawable(
         android.content.res.ColorStateList.valueOf(c.ripple), rounded(color, radius), rounded(Color.BLACK, radius),
     )
@@ -2145,6 +2173,8 @@ class TranslateOverlay(
         var contextText = ""
 
         const val BOX_RADIUS = 4f
+        /** How opaque a glass panel is (of 255): see-through, yet readable over a translated screen. */
+        const val GLASS_ALPHA = 0xE0
         const val BOX_PAD = 2f
         /** A box widened for its translation stops this far from the screen's edge. */
         const val EDGE_MARGIN = 6f

@@ -235,6 +235,10 @@ private fun HomeMenu(status: HomeStatus, onNavigate: (SettingsPage?) -> Unit) {
                     R.drawable.ic_halo_battery, true, SettingsPage.ACCESSIBILITY.title,
                     if (a11y) "Dịch vụ trợ năng đang bật" else "Không bắt buộc khi dùng nút nổi",
                 ) { onNavigate(SettingsPage.ACCESSIBILITY) },
+                MenuEntry(
+                    R.drawable.ic_halo_palette, true, SettingsPage.APPEARANCE.title,
+                    appearanceSummary(),
+                ) { onNavigate(SettingsPage.APPEARANCE) },
             ),
         )
         MenuGroup(

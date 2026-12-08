@@ -6,10 +6,16 @@
     </style>
     <!-- "Dịch câu": a sheet over the app in use, which stays visible behind it. -->
     <style name="Theme.CTSFast.Sheet" parent="android:Theme.Material.Light.NoActionBar">
+        <!-- The window is the sheet: a floating pane of glass (see TextTranslateActivity), which
+             slides up and down itself and closes on a touch beside it. -->
         <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowIsFloating">true</item>
+        <item name="android:windowNoTitle">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>
-        <!-- The bottom sheet dims what is behind it, and slides in and out, itself. -->
-        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowCloseOnTouchOutside">true</item>
+        <item name="android:windowElevation">0dp</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:backgroundDimAmount">0.18</item>
         <item name="android:windowAnimationStyle">@null</item>
     </style>
 </resources>

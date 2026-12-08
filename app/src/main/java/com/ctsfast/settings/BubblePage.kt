@@ -600,7 +600,7 @@ private fun ColorSwatch(
             painter.setColors(fill, BubbleSettings.GRADIENT_NONE, core, glass = true)
             drawIntoCanvas { painter.drawSwatch(it.nativeCanvas, center.x, center.y, this.size.minDimension) }
         }
-        val markColor = if (isSystemInDarkTheme()) SWATCH_MARK_DARK else SWATCH_MARK
+        val markColor = if (Halo.dark) SWATCH_MARK_DARK else SWATCH_MARK
         if (mark != null) Text(mark, color = markColor, fontWeight = FontWeight.Bold, fontSize = 15.sp)
         if (icon != null) Icon(painterResource(icon), contentDescription = null, tint = markColor, modifier = Modifier.size(18.dp))
     }
@@ -650,7 +650,7 @@ private fun DesignPicker(
                     // Drawn once on the CPU into a bitmap (again only when the colour, design or theme
                     // changes): every design brings its own gradients and blurs, and drawing them all
                     // at once on the GPU means compiling many shader programs as the page opens.
-                    val dark = isSystemInDarkTheme()
+                    val dark = Halo.dark
                     val tile = remember(design, tab, fill, gradient, core.contentHashCode(), glass, quad.contentHashCode(), dark, tilePx) {
                         designTile(painter, tilePx, tab, design, fill, gradient, core, glass, quad)
                     }

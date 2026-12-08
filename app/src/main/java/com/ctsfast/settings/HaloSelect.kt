@@ -69,7 +69,7 @@ internal data class SelectOption<T>(
 
 /** An option's icon on a small tile, so logos of any shape and colour sit alike. */
 @Composable
-private fun OptionIcon(option: SelectOption<*>, tile: Dp = 36.dp) {
+internal fun OptionIcon(option: SelectOption<*>, tile: Dp = 36.dp) {
     option.leading?.let { leading ->
         Box(Modifier.size(tile), contentAlignment = Alignment.Center) { leading() }
         return
@@ -111,13 +111,17 @@ internal fun <T> HaloSelect(
     options: List<SelectOption<T>>,
     selected: T,
     sheetTitle: String = label,
+    /** The field's fill: the card's colour, or none over a background of its own (glass). */
+    container: Color = Halo.colors.surface,
+    /** Drawn in the field's place, when given: the current choice, and what opens the list. */
+    trigger: (@Composable (current: SelectOption<T>?, open: () -> Unit) -> Unit)? = null,
     onSelect: (T) -> Unit,
 ) {
     val c = Halo.colors
     var open by rememberSaveable { mutableStateOf(false) }
     val current = options.firstOrNull { it.value == selected }
 
-    Box {
+    if (trigger != null) trigger(current) { open = true } else Box {
         OutlinedTextField(
             value = current?.label.orEmpty(),
             onValueChange = {},
@@ -140,8 +144,8 @@ internal fun <T> HaloSelect(
                 unfocusedBorderColor = c.line,
                 focusedLabelColor = c.ink2,
                 unfocusedLabelColor = c.ink2,
-                focusedContainerColor = c.surface,
-                unfocusedContainerColor = c.surface,
+                focusedContainerColor = container,
+                unfocusedContainerColor = container,
             ),
             modifier = Modifier.fillMaxWidth(),
         )

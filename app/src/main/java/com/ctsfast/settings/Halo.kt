@@ -2,6 +2,12 @@
 package com.ctsfast.settings
 
 import androidx.annotation.DrawableRes
+import androidx.core.view.WindowCompat
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
+import android.app.Activity
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -105,7 +111,7 @@ internal class HaloColors(
     val previewChip: Color,
 )
 
-private val HaloLight = HaloColors(
+internal val HaloLight = HaloColors(
     bg = Color(0xFFF3F4F7), surface = Color(0xFFFFFFFF), surface2 = Color(0xFFEBEDF2), surface3 = Color(0xFFE4E7EE),
     line = Color(0xFFDDE0E8), ink = Color(0xFF12141A), ink2 = Color(0xFF545B6B), tick = Color(0xFFA9AFBC),
     accent = Color(0xFF2F45D1), onAccent = Color(0xFFFFFFFF), accentSoft = Color(0xFFE7EAFC), switchOff = Color(0xFFCDD1DB),
@@ -115,7 +121,7 @@ private val HaloLight = HaloColors(
     previewLine = Color(0xFFD3D7E0), previewLine2 = Color(0xFFD9DDE5), previewChip = Color(0xD9FFFFFF),
 )
 
-private val HaloDark = HaloColors(
+internal val HaloDark = HaloColors(
     bg = Color(0xFF0E1015), surface = Color(0xFF181B22), surface2 = Color(0xFF232731), surface3 = Color(0xFF262A34),
     line = Color(0xFF2E333E), ink = Color(0xFFEEF0F5), ink2 = Color(0xFFA3A9B8), tick = Color(0xFF6B7282),
     accent = Color(0xFF9AA8FF), onAccent = Color(0xFF10163F), accentSoft = Color(0xFF262D58), switchOff = Color(0xFF4A505E),
@@ -125,11 +131,26 @@ private val HaloDark = HaloColors(
     previewLine = Color(0xFF353A47), previewLine2 = Color(0xFF30353F), previewChip = Color(0xD9181B22),
 )
 
+/** These colours with another accent (the palette picked on the "Giao diện" page). */
+internal fun HaloColors.withAccent(accent: Color, onAccent: Color, accentSoft: Color) = HaloColors(
+    bg = bg, surface = surface, surface2 = surface2, surface3 = surface3, line = line, ink = ink, ink2 = ink2, tick = tick,
+    accent = accent, onAccent = onAccent, accentSoft = accentSoft, switchOff = switchOff,
+    success = success, successSoft = successSoft,
+    warning = warning, warningText = warningText, warningSoft = warningSoft, warningInk = warningInk,
+    danger = danger, dangerSoft = dangerSoft,
+    previewLine = previewLine, previewLine2 = previewLine2, previewChip = previewChip,
+)
+
 private val LocalHaloColors = staticCompositionLocalOf { HaloLight }
+private val LocalHaloDark = staticCompositionLocalOf { false }
 
 internal object Halo {
     val colors: HaloColors
         @Composable @ReadOnlyComposable get() = LocalHaloColors.current
+
+    /** Whether the screens are dark: as the phone is set, or as picked on the "Giao diện" page. */
+    val dark: Boolean
+        @Composable @ReadOnlyComposable get() = LocalHaloDark.current
 }
 
 private val HaloFont = FontFamily(
@@ -139,8 +160,8 @@ private val HaloFont = FontFamily(
     Font(R.font.be_vietnam_pro_bold, FontWeight.Bold),
 )
 
-private fun style(size: Int, line: Int, weight: FontWeight, spacing: Float = 0f) = TextStyle(
-    fontFamily = HaloFont, fontSize = size.sp, lineHeight = line.sp, fontWeight = weight, letterSpacing = spacing.em,
+private fun style(family: FontFamily, size: Int, line: Int, weight: FontWeight, spacing: Float = 0f) = TextStyle(
+    fontFamily = family, fontSize = size.sp, lineHeight = line.sp, fontWeight = weight, letterSpacing = spacing.em,
 )
 
 /**
@@ -149,25 +170,45 @@ private fun style(size: Int, line: Int, weight: FontWeight, spacing: Float = 0f)
  * title, bodyMedium = supporting text, bodySmall = hints, labelLarge = buttons, labelMedium = chips
  * and values, labelSmall = section overlines (shown in capitals).
  */
-private val HaloTypography = Typography().let { base ->
+private fun haloTypography(family: FontFamily) = Typography().let { base ->
     Typography(
-        displayLarge = base.displayLarge.copy(fontFamily = HaloFont),
-        displayMedium = base.displayMedium.copy(fontFamily = HaloFont),
-        displaySmall = base.displaySmall.copy(fontFamily = HaloFont),
-        headlineLarge = base.headlineLarge.copy(fontFamily = HaloFont),
-        headlineMedium = style(30, 36, FontWeight.Bold, -0.02f),
-        headlineSmall = base.headlineSmall.copy(fontFamily = HaloFont),
-        titleLarge = style(22, 28, FontWeight.SemiBold),
-        titleMedium = style(20, 26, FontWeight.SemiBold),
-        titleSmall = style(18, 24, FontWeight.SemiBold),
-        bodyLarge = style(16, 22, FontWeight.Medium),
-        bodyMedium = style(14, 20, FontWeight.Normal),
-        bodySmall = style(13, 18, FontWeight.Normal),
-        labelLarge = style(15, 20, FontWeight.SemiBold),
-        labelMedium = style(13, 16, FontWeight.SemiBold),
-        labelSmall = style(12, 16, FontWeight.SemiBold, 0.06f),
+        displayLarge = base.displayLarge.copy(fontFamily = family),
+        displayMedium = base.displayMedium.copy(fontFamily = family),
+        displaySmall = base.displaySmall.copy(fontFamily = family),
+        headlineLarge = base.headlineLarge.copy(fontFamily = family),
+        headlineMedium = style(family, 30, 36, FontWeight.Bold, -0.02f),
+        headlineSmall = base.headlineSmall.copy(fontFamily = family),
+        titleLarge = style(family, 22, 28, FontWeight.SemiBold),
+        titleMedium = style(family, 20, 26, FontWeight.SemiBold),
+        titleSmall = style(family, 18, 24, FontWeight.SemiBold),
+        bodyLarge = style(family, 16, 22, FontWeight.Medium),
+        bodyMedium = style(family, 14, 20, FontWeight.Normal),
+        bodySmall = style(family, 13, 18, FontWeight.Normal),
+        labelLarge = style(family, 15, 20, FontWeight.SemiBold),
+        labelMedium = style(family, 13, 16, FontWeight.SemiBold),
+        labelSmall = style(family, 12, 16, FontWeight.SemiBold, 0.06f),
     )
 }
+
+private val HaloTypography = haloTypography(HaloFont)
+private val SystemTypography = haloTypography(FontFamily.Default)
+
+private fun TextStyle.scaled(k: Float) = copy(
+    fontSize = if (fontSize.isSp) fontSize * k else fontSize,
+    lineHeight = if (lineHeight.isSp) lineHeight * k else lineHeight,
+)
+
+/**
+ * [this] with every size times [k]. In the type scale rather than the screen's density: sheets and
+ * dialogs are windows of their own, which take the phone's density again but keep the theme.
+ */
+internal fun Typography.scaled(k: Float): Typography = if (k == 1f) this else Typography(
+    displayLarge = displayLarge.scaled(k), displayMedium = displayMedium.scaled(k), displaySmall = displaySmall.scaled(k),
+    headlineLarge = headlineLarge.scaled(k), headlineMedium = headlineMedium.scaled(k), headlineSmall = headlineSmall.scaled(k),
+    titleLarge = titleLarge.scaled(k), titleMedium = titleMedium.scaled(k), titleSmall = titleSmall.scaled(k),
+    bodyLarge = bodyLarge.scaled(k), bodyMedium = bodyMedium.scaled(k), bodySmall = bodySmall.scaled(k),
+    labelLarge = labelLarge.scaled(k), labelMedium = labelMedium.scaled(k), labelSmall = labelSmall.scaled(k),
+)
 
 /** Corner radii: sm 8, md 14, lg 22 (cards), full (buttons, chips). */
 private val HaloShapes = Shapes(
@@ -180,10 +221,17 @@ private val HaloShapes = Shapes(
 
 internal val CardShape = RoundedCornerShape(22.dp)
 
+/**
+ * The app's theme, as set on the "Giao diện" page: light or dark, the palette's accent, the font
+ * and the size of the text. [glass]: the "Dịch câu" sheet's colours (see [glassColors]).
+ */
 @Composable
-internal fun HaloTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
-    val c = if (dark) HaloDark else HaloLight
+internal fun HaloTheme(glass: Boolean = false, content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    Appearance.ensureLoaded(context)
+    val dark = Appearance.isDark(isSystemInDarkTheme())
+    val palette = Appearance.palette
+    val c = if (glass) glassColors(palette, dark) else appColors(palette, dark)
     val scheme = (if (dark) darkColorScheme() else lightColorScheme()).copy(
         primary = c.accent, onPrimary = c.onAccent,
         primaryContainer = c.accentSoft, onPrimaryContainer = c.accent,
@@ -197,8 +245,23 @@ internal fun HaloTheme(content: @Composable () -> Unit) {
         outline = c.tick, outlineVariant = c.line,
         error = c.danger, onError = c.onAccent,
     )
-    CompositionLocalProvider(LocalHaloColors provides c) {
-        MaterialTheme(colorScheme = scheme, typography = HaloTypography, shapes = HaloShapes) {
+    // The status bar's icons dark on a light screen, light on a dark one, whatever the phone's theme.
+    val view = LocalView.current
+    val window = (context as? Activity)?.window
+    if (window != null && !view.isInEditMode) {
+        SideEffect {
+            WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = !dark
+                isAppearanceLightNavigationBars = !dark
+            }
+        }
+    }
+    // The font and the text size picked (on top of the phone's own size).
+    val font = Appearance.font
+    val scale = Appearance.textSize.scale
+    val typography = remember(font, scale) { (if (font == AppFont.SYSTEM) SystemTypography else HaloTypography).scaled(scale) }
+    CompositionLocalProvider(LocalHaloColors provides c, LocalHaloDark provides dark) {
+        MaterialTheme(colorScheme = scheme, typography = typography, shapes = HaloShapes) {
             // No Scaffold/Surface around the screen: give plain Text its ink here.
             CompositionLocalProvider(LocalContentColor provides c.ink, content = content)
         }

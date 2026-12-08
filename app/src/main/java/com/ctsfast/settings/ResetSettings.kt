@@ -67,6 +67,8 @@ object ResetSettings {
         TranslateSettings.prefs(context).let { p ->
             p.edit().apply { p.all.keys.filter { resetsTranslate(it, keepKeys) }.forEach(::remove) }.commit()
         }
+        // The look is kept with the config: read it again, so the screens drawn next follow it.
+        Appearance.reload(context)
     }
 }
 
