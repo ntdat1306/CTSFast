@@ -21,8 +21,8 @@ android {
         applicationId = "com.ctsfast"
         minSdk = 28
         targetSdk = 35
-        versionCode = 35
-        versionName = "1.34"
+        versionCode = 36
+        versionName = "1.35"
     }
 
     signingConfigs {
@@ -70,12 +70,6 @@ dependencies {
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)
     implementation(libs.profileinstaller)
-    // Screen translation: on-device text recognition. Latin through Google Play services (it
-    // downloads the model, the APK only holds a thin client); Chinese bundled in the APK, so it
-    // works from the first minute, offline, whatever Play services does (on the test emulator its
-    // download of the Chinese model kept failing). English and Chinese are what it is for.
-    implementation(libs.mlkit.text)
-    implementation(libs.mlkit.text.chinese)
 
     testImplementation(libs.junit)
     // android.jar only has stubs of org.json: the real one for JVM unit tests.

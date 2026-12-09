@@ -48,8 +48,6 @@ import com.ctsfast.trigger.CtsTrigger
 import com.ctsfast.trigger.TAG
 import com.ctsfast.trigger.TriggerConfig
 import com.ctsfast.trigger.TriggerSource
-import com.ctsfast.translate.ScreenTranslate
-import java.lang.ref.WeakReference
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.hypot
@@ -126,7 +124,6 @@ class FloatingButtonService : Service() {
     override fun onCreate() {
         super.onCreate()
         running = true
-        instance = WeakReference(this)
         wm = getSystemService(WindowManager::class.java)
         settings = BubbleSettings.load(this)
         ProcessClock.markWarm()
@@ -158,7 +155,6 @@ class FloatingButtonService : Service() {
 
     override fun onDestroy() {
         running = false
-        instance = null
         inForeground = false
         handler.removeCallbacksAndMessages(null)
         cancelSettle()
@@ -171,8 +167,6 @@ class FloatingButtonService : Service() {
         halo = null
         target?.detach()
         target = null
-        // The screen capture session for translating lives as long as the button does.
-        com.ctsfast.translate.ScreenCaptureService.stop(this)
         super.onDestroy()
     }
 
@@ -489,7 +483,6 @@ class FloatingButtonService : Service() {
         when (action) {
             BubbleSettings.ACTION_CTS -> openCts()
             BubbleSettings.ACTION_GEMINI -> openGemini()
-            BubbleSettings.ACTION_TRANSLATE -> ScreenTranslate.start(this)
             BubbleSettings.ACTION_TEXT -> com.ctsfast.translate.TextTranslate.start(this)
             else -> openSettings()
         }
@@ -508,7 +501,7 @@ class FloatingButtonService : Service() {
 
     /**
      * Takes the button (and its halo) off the screen, then runs [then] once it is really gone from
-     * what a screenshot sees: CTS and the screen translation both capture the screen.
+     * what a screenshot sees: CTS captures the screen.
      */
     private fun hideThen(then: () -> Unit) {
         val v = view ?: return then()
@@ -1013,28 +1006,6 @@ class FloatingButtonService : Service() {
         @Volatile
         var running = false
             private set
-
-        @Volatile
-        private var instance: WeakReference<FloatingButtonService>? = null
-
-        /**
-         * Screen translation: hides the button (if it is running) and calls [then] once it is gone
-         * from the screen. False, without calling [then], when there is no button to hide.
-         */
-        fun hideForTranslation(then: () -> Unit): Boolean {
-            val service = instance?.get() ?: return false
-            if (service.view == null) return false
-            service.handler.removeCallbacks(service.restore)
-            service.ctsWatcher.cancel()
-            service.hideThen(then)
-            return true
-        }
-
-        /** Brings the button back once the translation closes. */
-        fun restoreAfterTranslation() {
-            val service = instance?.get() ?: return
-            service.handler.post(service.restore)
-        }
 
         /** startForeground() has been called: from here on stopService() cannot crash the app. */
         @Volatile

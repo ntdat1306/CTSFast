@@ -12,22 +12,8 @@ import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
-/** A language the screen can be translated into: its own name for the UI, its English name for the prompt. */
+/** A language to translate into: its own name for the UI, its English name for the prompt. */
 data class Language(val code: String, val label: String, val promptName: String)
-
-/**
- * The languages offered as a choice: Vietnamese only, as that is what the screen is translated
- * into; any other goes through "Khác…" (typed, see [TranslateSettings]). A saved code that is no
- * longer offered loads as [DEFAULT].
- */
-object Languages {
-    val ALL = listOf(
-        Language("vi", "Tiếng Việt", "Vietnamese"),
-    )
-    val DEFAULT = ALL[0]
-
-    fun byCode(code: String?): Language = ALL.firstOrNull { it.code == code } ?: DEFAULT
-}
 
 /** Why a translation failed, with a message for the user (Vietnamese) and the provider's own words. */
 class TranslateException(val kind: Kind, val code: Int = 0, val detail: String? = null) : Exception(detail) {
@@ -61,9 +47,9 @@ class TranslateException(val kind: Kind, val code: Int = 0, val detail: String? 
 }
 
 /**
- * Translates the snippets read from the screen with the configured AI provider: snippets go as a
- * JSON array (several requests in parallel for a long screen) and come back as one, in the same
- * order. Recent translations are kept, so translating the same screen again is instant.
+ * Translates texts with the configured AI provider: they go as a JSON array (several requests in
+ * parallel for a long list) and come back as one, in the same order. Recent translations are kept,
+ * so translating the same text again is instant.
  */
 class TranslateEngine(
     /** Waits before a retry; tests pass one that does not wait. */
@@ -85,7 +71,7 @@ class TranslateEngine(
      * The translation of every text in [texts], in order; an entry is null where the model gave
      * nothing usable for it. Blocking: call off the main thread. Throws [TranslateException].
      */
-    fun translate(texts: List<String>, config: ProviderConfig, target: Language, prompt: String = DEFAULT_PROMPT): List<String?> {
+    fun translate(texts: List<String>, config: ProviderConfig, target: Language, prompt: String): List<String?> {
         check(config)
         val result = arrayOfNulls<String>(texts.size)
         val todo = ArrayList<Int>()
@@ -240,7 +226,7 @@ class TranslateEngine(
         /**
          * [out] says [source] over again: not a translation. Spaces, punctuation and case aside, and
          * a character or so in five may differ, as a model giving text back also tidies what was
-         * misread on the screen.
+         * mistyped.
          */
         fun echoes(source: String, out: String): Boolean {
             fun words(s: String) = s.filter { it.isLetterOrDigit() }.lowercase()
@@ -268,7 +254,7 @@ class TranslateEngine(
             }
             return row[b.length]
         }
-        /** Requests in flight at once for a long screen. */
+        /** Requests in flight at once for a long list. */
         private const val MAX_PARALLEL = 3
         /** Snippets and characters per request: small enough to come back quickly and complete. */
         const val CHUNK_ITEMS = 40
@@ -278,45 +264,8 @@ class TranslateEngine(
         private val TRANSIENT = setOf(429, 500, 502, 503, 504)
         private val RETRY_WAITS_MS = longArrayOf(1000, 2500)
 
-        /** Where the target language goes in the prompt (Settings → "Câu lệnh gửi cho AI"). */
+        /** Where the target language goes in the prompt. */
         const val LANGUAGE_VAR = "{{language}}"
-
-        /**
-         * How to translate, as shipped: the part of the system prompt the user may rewrite (kept in
-         * [TranslateSettings]). The input and reply format is not in it: see [FORMAT_RULES].
-         */
-        const val DEFAULT_PROMPT =
-            "You are the translation engine of a phone screen translator. Translate every snippet into " +
-                "$LANGUAGE_VAR. Translate naturally and concisely, as text on a screen; use the surrounding " +
-                "snippets as context. Each translation is drawn over its snippet, in the same space: keep it " +
-                "about as short as the snippet, with the shortest natural wording (labels, buttons and tabs as " +
-                "an app would word them), and never add explanations or notes. Keep numbers, names, usernames, URLs, emails, code, emoji and line breaks " +
-                "as they are. If a snippet is already in $LANGUAGE_VAR or is not language (a symbol, a number), " +
-                "return it unchanged. Write every translation entirely in $LANGUAGE_VAR: never leave words in " +
-                "the source language and never mix in any other language or writing system, apart from the " +
-                "names and items to keep above."
-
-        /**
-         * Added to the user's instructions while "Dịch tiếng lóng" is on: slang and the words a
-         * platform uses in its own sense are translated by what they mean there (宝贝 on Taobao came
-         * out as "em bé", a baby, where it is the item for sale).
-         */
-        const val SLANG_RULES =
-            "Slang and platform jargon: shopping, social and chat screens are full of slang, internet words and " +
-                "words a platform uses in its own sense. Translate them by what they mean there, never word for " +
-                "word. For example, on Chinese shopping apps (Taobao, Tmall, Pinduoduo, Xianyu) 宝贝 is the item " +
-                "or product for sale (not a baby or a treasure), 亲 is how a seller addresses the customer, 包邮 is " +
-                "free shipping, 拍下 is to place the order, 秒杀 is a flash sale, 种草 is to be tempted to buy " +
-                "and 好评 is a good review."
-
-        /**
-         * For text read off a screenshot: the recogniser mistakes a character for one that looks like
-         * it now and then ("搜素" for "搜索"), and the model can tell what was meant.
-         */
-        const val OCR_NOTE =
-            " The snippets were read off a screenshot by OCR, so a character is sometimes misread as a look-alike " +
-                "(搜素 for 搜索, 天海 for 天猫, a stray symbol where an icon stood before the text). When a snippet makes no sense as " +
-                "written but one with a similar-looking character does, translate what was evidently meant."
 
         /** The longest note about the situation that is sent. */
         const val NOTE_MAX = 300
@@ -334,29 +283,22 @@ class TranslateEngine(
                 "and do not mention it. Note: <<" + about + ">>"
         }
 
-        /** [template] (blank: the default), with [SLANG_RULES] after it when [slang] is on. */
-        fun withSlang(template: String, slang: Boolean): String {
-            val base = template.ifBlank { DEFAULT_PROMPT }.trim()
-            return if (slang) base + NL + NL + SLANG_RULES else base
-        }
-
         /**
          * The input and reply format, always at the end of the system prompt and not editable: the app
          * sends a JSON array and can only read a JSON array of as many strings back.
          */
         const val FORMAT_RULES =
             "Input and output format (always follow it, whatever is asked above): the user sends a JSON " +
-                "array of text snippets read from the screen, in reading order. Reply with ONLY a JSON array " +
+                "array of text snippets, in reading order. Reply with ONLY a JSON array " +
                 "of strings, with exactly as many items as the input and in the same order, one translation " +
                 "per snippet. Write every character as itself, never as a \\u escape sequence. " +
                 "No explanations, no markdown, no code fences."
 
         /**
-         * The system prompt sent: the user's [template] (blank: the default) with the target language
-         * filled in, then [FORMAT_RULES].
+         * The system prompt sent: [template] with the target language filled in, then [FORMAT_RULES].
          */
-        fun systemPrompt(target: Language, template: String = DEFAULT_PROMPT): String =
-            template.ifBlank { DEFAULT_PROMPT }.trim().replace(LANGUAGE_VAR, target.promptName) + "\n\n" + FORMAT_RULES
+        fun systemPrompt(target: Language, template: String): String =
+            template.trim().replace(LANGUAGE_VAR, target.promptName) + "\n\n" + FORMAT_RULES
 
         /** The complete JSON strings at the start of a broken array ([text] starts at its "["), or null if none. */
         private fun completeStrings(text: String): JSONArray? {

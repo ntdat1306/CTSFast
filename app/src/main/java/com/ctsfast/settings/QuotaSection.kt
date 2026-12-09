@@ -17,14 +17,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,16 +35,17 @@ import androidx.compose.ui.unit.dp
 import com.ctsfast.translate.Balance
 import com.ctsfast.translate.Quota
 import com.ctsfast.translate.RateLimit
+import com.ctsfast.translate.TextTranslate
 import com.ctsfast.translate.TranslateEngine
 import com.ctsfast.translate.TranslateException
 import com.ctsfast.translate.TranslateSettings
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToLong
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * "Hạn mức còn lại": what is left of the chosen provider's quota, as bars. Only what the provider
@@ -127,9 +128,8 @@ internal fun QuotaSection(refreshTick: Int) {
                             scope.launch {
                                 if (Quota.hasBalance(host)) loadBalance()
                                 if (Quota.sendsLimits(host)) {
-                                    val target = TranslateSettings.load(context).target
                                     withContext(Dispatchers.IO) {
-                                        runCatching { TranslateEngine().translate(PROBE, config, target) }
+                                        runCatching { TextTranslate.translate(TranslateEngine(), PROBE, config, TextTranslate.VIETNAMESE) }
                                     }.onFailure { e -> probeError = (e as? TranslateException)?.userMessage ?: e.message }
                                 }
                                 tick++
@@ -143,7 +143,7 @@ internal fun QuotaSection(refreshTick: Int) {
     }
 }
 
-private val PROBE = listOf("OK")
+private const val PROBE = "OK"
 
 @Composable
 private fun BalanceBar(b: Balance) {

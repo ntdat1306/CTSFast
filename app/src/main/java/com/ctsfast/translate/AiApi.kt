@@ -10,7 +10,7 @@ import org.json.JSONObject
  */
 enum class ApiFormat { OPENAI, GEMINI, ANTHROPIC, CUSTOM }
 
-/** A provider the "Dịch AI" page offers, with the defaults it fills in. */
+/** A provider the "Nhà cung cấp AI" page offers, with the defaults it fills in. */
 data class ProviderPreset(
     val id: String,
     val label: String,
@@ -179,7 +179,7 @@ object AiApi {
                 if (thinking) geminiThinking(model)?.let { generation.put("thinkingConfig", it) }
                 // JSON mode with the reply's shape: Gemini then always answers a well-formed array of
                 // strings (without it, Flash-Lite now and then wrapped or escaped its answer). Room
-                // enough for a long screen's translation.
+                // enough for a long translation.
                 generation
                     .put("responseMimeType", "application/json")
                     .put("responseSchema", JSONObject().put("type", "ARRAY").put("items", JSONObject().put("type", "STRING")))
@@ -242,7 +242,7 @@ object AiApi {
 
     /**
      * The custom body: each placeholder becomes a JSON string literal (quotes included), so the
-     * template stays valid JSON whatever the screen text holds (quotes, line breaks, emoji).
+     * template stays valid JSON whatever the text holds (quotes, line breaks, emoji).
      */
     fun renderTemplate(template: String, key: String, model: String, system: String, prompt: String): String =
         template

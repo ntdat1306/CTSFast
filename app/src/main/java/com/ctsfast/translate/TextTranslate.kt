@@ -7,7 +7,7 @@ import android.widget.Toast
 
 /**
  * "Dịch câu": a sentence the user types or pastes, in any language, translated with the AI
- * configured for "Dịch AI" into the language chosen in the sheet (to chat with a seller: write in
+ * configured on the "Nhà cung cấp AI" page into the language chosen in the sheet (to chat with a seller: write in
  * Vietnamese, send Chinese; paste the answer, read Vietnamese).
  */
 object TextTranslate {
@@ -48,6 +48,23 @@ object TextTranslate {
     fun prompt(context: String): String = TranslateEngine.withNote(PROMPT, context)
 
     /**
+     * Always after the instructions: slang and the words a platform uses in its own sense are
+     * translated by what they mean there (宝贝 on Taobao came
+     * out as "em bé", a baby, where it is the item for sale).
+     */
+    const val SLANG_RULES =
+        "Slang and platform jargon: shopping, social and chat screens are full of slang, internet words and " +
+            "words a platform uses in its own sense. Translate them by what they mean there, never word for " +
+            "word. For example, on Chinese shopping apps (Taobao, Tmall, Pinduoduo, Xianyu) 宝贝 is the item " +
+            "or product for sale (not a baby or a treasure), 亲 is how a seller addresses the customer, 包邮 is " +
+            "free shipping, 拍下 is to place the order, 秒杀 is a flash sale, 种草 is to be tempted to buy " +
+            "and 好评 is a good review."
+
+
+    /** What is sent before the reply format: [prompt] for [context], then [SLANG_RULES]. */
+    fun instructions(context: String): String = prompt(context) + "\n\n" + SLANG_RULES
+
+    /**
      * The situations to pick from in "Dịch câu", as the picker names them, the first by default.
      * The last ([CONTEXT_CUSTOM]) is the user's own words, typed in.
      */
@@ -83,12 +100,11 @@ object TextTranslate {
         text: String,
         config: ProviderConfig,
         target: Language,
-        slang: Boolean,
         context: String = "",
     ): String {
         val clean = text.trim()
         // One snippet, so the model reads the text as a whole, line breaks and all.
-        val out = engine.translate(listOf(clean), config, target, TranslateEngine.withSlang(prompt(context), slang))
+        val out = engine.translate(listOf(clean), config, target, instructions(context))
         return out.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
             ?: throw TranslateException(TranslateException.Kind.BAD_RESPONSE)
     }

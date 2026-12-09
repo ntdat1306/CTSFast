@@ -85,7 +85,7 @@ internal fun ResetSettingsDialog(onClose: () -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    "Nút nổi, Dịch AI, Dịch câu và cách gọi CTS trở về như lúc mới cài. " +
+                    "Nút nổi, Dịch câu, nhà cung cấp AI, giao diện và cách gọi CTS trở về như lúc mới cài. " +
                         "Lịch sử gọi và số lần dùng AI vẫn giữ nguyên.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = c.ink2,

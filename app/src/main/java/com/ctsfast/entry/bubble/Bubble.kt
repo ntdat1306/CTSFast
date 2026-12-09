@@ -136,8 +136,7 @@ data class BubbleSettings(
         const val ACTION_SETTINGS = 0
         /** Opens the Gemini panel ("Ask Gemini"), as a long press of the power key does. */
         const val ACTION_GEMINI = 1
-        /** Translates the screen with AI ("Dịch AI"). */
-        const val ACTION_TRANSLATE = 2
+        // 2 was "Dịch AI" (the screen translated with AI), since removed: a saved one reads as the default.
         /** Opens Circle to Search (hiding the button from its screenshot first, if set). */
         const val ACTION_CTS = 3
         /** Opens "Dịch câu": a typed sentence translated with AI into a chosen language. */
@@ -147,7 +146,6 @@ data class BubbleSettings(
         /** The actions in Settings order, with their short names. */
         val ACTIONS: List<Pair<Int, String>> = listOf(
             ACTION_CTS to "CTS",
-            ACTION_TRANSLATE to "Dịch AI",
             ACTION_TEXT to "Dịch câu",
             ACTION_GEMINI to "Gemini",
             ACTION_SETTINGS to "Cài đặt",
@@ -156,7 +154,6 @@ data class BubbleSettings(
         /** What [action] does, in a few words, for summaries ("Chạm: mở CTS"). */
         fun actionVerb(action: Int): String = when (action) {
             ACTION_CTS -> "mở CTS"
-            ACTION_TRANSLATE -> "dịch màn hình"
             ACTION_TEXT -> "dịch câu"
             ACTION_GEMINI -> "Gemini"
             else -> "cài đặt"

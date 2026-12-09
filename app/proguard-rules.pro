@@ -17,9 +17,3 @@
 
 -repackageclasses
 -allowaccessmodification
-
-# ML Kit (screen translation) finds its components by the class names listed in the manifest and
-# creates them by reflection. R8 full mode keeps those names but drops the no-argument constructors
-# nothing in the code calls, so no component gets made and TextRecognition.getClient() crashes on a
-# null (verified on the release build). Keep the constructors.
--keep class * implements com.google.firebase.components.ComponentRegistrar { <init>(); }

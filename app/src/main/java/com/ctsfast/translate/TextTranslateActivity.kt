@@ -278,7 +278,7 @@ private fun TextTranslateSheet(
         copied = false
         scope.launch {
             val out = withContext(Dispatchers.IO) {
-                runCatching { TextTranslate.translate(engine, asked, settings.provider, target, TranslateSettings.slang(context), TextTranslate.contextNote(situation, about)) }
+                runCatching { TextTranslate.translate(engine, asked, settings.provider, target, TextTranslate.contextNote(situation, about)) }
             }
             busy = false
             out.onSuccess {
@@ -375,7 +375,7 @@ private fun TextTranslateSheet(
                         .padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Chưa có API cho Dịch AI", style = MaterialTheme.typography.bodyMedium, color = c.danger, modifier = Modifier.weight(1f))
+                    Text("Chưa nhập API key của AI", style = MaterialTheme.typography.bodyMedium, color = c.danger, modifier = Modifier.weight(1f))
                     TextButton(onClick = ::openSettings) { Text("Cài đặt", color = c.danger, fontWeight = FontWeight.SemiBold) }
                 }
             }

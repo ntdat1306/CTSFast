@@ -5,12 +5,13 @@ import org.json.JSONObject
 
 /**
  * The app's releases on GitHub, read without Android: the latest release as the API gives it,
- * which version is newer, and what to show of its notes. The code repository is private, so the
- * releases (APK and notes) are also published to a public one that needs no sign-in to read.
+ * which version is newer, and what to show of its notes. They are the code repository's own (it
+ * is public: read with no sign-in). Up to 1.34 the app read a separate public repository,
+ * "CTSFast-releases", from the time the code was private.
  */
 object Releases {
-    /** The public repository the releases are published to. */
-    const val REPO = "ntdat1306/CTSFast-releases"
+    /** The repository the releases are published to: the code's own. */
+    const val REPO = "ntdat1306/CTSFast"
 
     /** The latest release (not a draft nor a pre-release), as JSON. */
     const val LATEST_URL = "https://api.github.com/repos/$REPO/releases/latest"

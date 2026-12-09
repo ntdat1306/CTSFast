@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -32,9 +31,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.ctsfast.BuildConfig
 import com.ctsfast.R
 import com.ctsfast.diagnostics.GOOGLE_PACKAGE
 import com.ctsfast.diagnostics.SystemChecks
@@ -47,9 +44,8 @@ import java.util.Locale
 
 /** What the home page shows about the system and the settings, read once per refresh (see [rememberHomeStatus]). */
 internal class HomeStatus(context: Context) {
-    val translate = com.ctsfast.translate.TranslateSettings.load(context)
-    /** The translation shows over other apps: it needs that permission (the floating button's too). */
-    val translateCanShow = android.provider.Settings.canDrawOverlays(context)
+    /** The AI "Dịch câu" translates with. */
+    val ai = com.ctsfast.translate.TranslateSettings.load(context).provider
     val assistant = SystemChecks.assistant(context)
     val google = SystemChecks.googleApp(context)
     val bubble = BubbleSettings.load(context)
@@ -108,7 +104,6 @@ private fun BubbleCard(bubble: BubbleSettings, power: BubblePower, onTestTrigger
         Text(
             when (bubble.tapAction) {
                 BubbleSettings.ACTION_CTS -> "Chạm bong bóng để mở Circle to Search ở bất kỳ đâu."
-                BubbleSettings.ACTION_TRANSLATE -> "Chạm bong bóng để dịch màn hình bằng AI."
                 BubbleSettings.ACTION_TEXT -> "Chạm bong bóng để dịch một câu bằng AI."
                 BubbleSettings.ACTION_GEMINI -> "Chạm bong bóng để mở Gemini."
                 else -> "Chạm bong bóng để mở cài đặt."
@@ -212,13 +207,13 @@ private fun HomeMenu(status: HomeStatus, onNavigate: (SettingsPage?) -> Unit) {
                     "${colorName(bubble.color) ?: "Màu tuỳ chỉnh"} · ${bubble.sizePct}% · $look",
                 ) { onNavigate(SettingsPage.BUBBLE) },
                 MenuEntry(
-                    R.drawable.ic_halo_translate, true, SettingsPage.TRANSLATE.title,
-                    when {
-                        !status.translateCanShow -> "Dịch màn hình bằng AI · cần quyền hiển thị trên app khác"
-                        !com.ctsfast.translate.TranslateSettings.configured(status.translate.provider) -> "Chưa nhập API key"
-                        else -> "${status.translate.provider.preset.label} · sang ${status.translate.target.label}"
+                    R.drawable.ic_halo_translate, true, SettingsPage.AI_PROVIDER.title,
+                    if (com.ctsfast.translate.TranslateSettings.configured(status.ai)) {
+                        "${status.ai.preset.label} · ${status.ai.model.ifBlank { "không đặt model" }} · cho Dịch câu"
+                    } else {
+                        "Chưa nhập API key: cần cho Dịch câu"
                     },
-                ) { onNavigate(SettingsPage.TRANSLATE) },
+                ) { onNavigate(SettingsPage.AI_PROVIDER) },
                 MenuEntry(
                     R.drawable.ic_halo_sparkle, true, SettingsPage.ASSISTANT.title,
                     when (assistant.isGoogle) {

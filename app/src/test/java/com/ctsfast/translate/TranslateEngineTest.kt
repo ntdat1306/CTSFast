@@ -12,7 +12,11 @@ import java.util.concurrent.atomic.AtomicInteger
 
 class TranslateEngineTest {
     private val deepseek = ProviderConfig(Providers.DEEPSEEK, "sk", "deepseek-chat", Providers.DEEPSEEK.url)
-    private val vi = Languages.byCode("vi")
+    private val vi = TextTranslate.VIETNAMESE
+
+    /** The engine with the prompt "Dịch câu" sends. */
+    private fun TranslateEngine.translate(texts: List<String>, config: ProviderConfig, target: Language) =
+        translate(texts, config, target, TextTranslate.PROMPT)
 
     /** A fake OpenAI-style server that "translates" by prefixing every snippet. */
     private fun fakeServer(calls: AtomicInteger, transform: (List<String>) -> String = { items ->
@@ -201,14 +205,13 @@ class TranslateEngineTest {
     }
 
     @Test
-    fun systemPromptFillsTheLanguageAndFallsBackToTheDefault() {
-        val byDefault = TranslateEngine.systemPrompt(vi)
-        assertTrue(byDefault.contains("into Vietnamese"))
-        assertTrue(!byDefault.contains(TranslateEngine.LANGUAGE_VAR))
-        // The user's instructions, then the fixed reply format, always.
+    fun systemPromptFillsTheLanguage() {
+        val sent = TranslateEngine.systemPrompt(vi, TextTranslate.PROMPT)
+        assertTrue(sent.contains("Vietnamese"))
+        assertTrue(!sent.contains(TranslateEngine.LANGUAGE_VAR))
+        // The instructions, then the fixed reply format, always.
         assertEquals("Dịch sang Vietnamese, văn phong trang trọng.\n\n" + TranslateEngine.FORMAT_RULES, TranslateEngine.systemPrompt(vi, "Dịch sang {{language}}, văn phong trang trọng."))
-        assertTrue(byDefault.endsWith(TranslateEngine.FORMAT_RULES))
-        assertEquals(byDefault, TranslateEngine.systemPrompt(vi, "  "))
+        assertTrue(sent.endsWith(TranslateEngine.FORMAT_RULES))
     }
 
     @Test
@@ -321,11 +324,4 @@ class TranslateEngineTest {
         assertTrue(sent.endsWith(TranslateEngine.ask(vi)))
     }
 
-    @Test
-    fun slangRulesComeAfterTheInstructionsAndBeforeTheFormat() {
-        val on = TranslateEngine.systemPrompt(vi, TranslateEngine.withSlang("Translate into {{language}}.", true))
-        assertEquals("Translate into Vietnamese.\n\n" + TranslateEngine.SLANG_RULES + "\n\n" + TranslateEngine.FORMAT_RULES, on)
-        assertEquals(TranslateEngine.DEFAULT_PROMPT, TranslateEngine.withSlang("", false))
-        assertTrue(TranslateEngine.withSlang("", true).startsWith(TranslateEngine.DEFAULT_PROMPT))
-    }
 }

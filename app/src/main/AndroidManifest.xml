@@ -3,14 +3,12 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.VIBRATE" />
-    <!-- Screen translation: calls the AI provider the user configured. -->
+    <!-- "Dịch câu" calls the AI provider the user configured; updates are downloaded from GitHub. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Floating button: overlay window + foreground service to keep the process warm. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
-    <!-- Screen translation without accessibility: a screen capture session the user allows. -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Updates: hands a downloaded release to the system installer (the user confirms). -->
@@ -89,14 +87,6 @@
                 android:resource="@xml/accessibility_service" />
         </service>
 
-        <activity
-            android:name=".translate.TranslateActivity"
-            android:excludeFromRecents="true"
-            android:exported="false"
-            android:noHistory="true"
-            android:taskAffinity=""
-            android:theme="@android:style/Theme.NoDisplay" />
-
         <!-- "Dịch câu": a typed sentence translated with AI, in a sheet over the app in use. -->
         <activity
             android:name=".translate.TextTranslateActivity"
@@ -114,30 +104,6 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
-
-        <!-- Screen translation with AI: the screen comes from a screen capture session the user allows. -->
-        <service
-            android:name=".translate.ScreenCaptureService"
-            android:exported="false"
-            android:foregroundServiceType="mediaProjection" />
-
-        <activity
-            android:name=".translate.ProjectionConsentActivity"
-            android:excludeFromRecents="true"
-            android:exported="false"
-            android:taskAffinity=""
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
-
-        <service
-            android:name=".translate.TranslateTileService"
-            android:exported="true"
-            android:icon="@drawable/ic_translate_tile"
-            android:label="@string/translate_tile_label"
-            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
-            <intent-filter>
-                <action android:name="android.service.quicksettings.action.QS_TILE" />
-            </intent-filter>
-        </service>
 
         <!-- Floating edge button (accessibility-free resident trigger). -->
         <service
@@ -187,16 +153,6 @@
             android:name="androidx.startup.InitializationProvider"
             android:authorities="${applicationId}.androidx-startup"
             tools:node="remove" />
-        <!-- Same for ML Kit's start-up provider: initialised when a screen is first recognised. -->
-        <provider
-            android:name="com.google.mlkit.common.internal.MlKitInitProvider"
-            android:authorities="${applicationId}.mlkitinitprovider"
-            tools:node="remove" />
-        <!-- Play services downloads the Latin text recognition model ahead of the first use (the
-             Chinese one is bundled in the APK). -->
-        <meta-data
-            android:name="com.google.mlkit.vision.DEPENDENCIES"
-            android:value="ocr" />
         <!-- Updates: the downloaded APK, shared with the installer. -->
         <provider
             android:name="androidx.core.content.FileProvider"

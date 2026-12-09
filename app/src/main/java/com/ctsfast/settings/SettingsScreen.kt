@@ -54,11 +54,7 @@ enum class SettingsPage(val title: String, val parent: SettingsPage? = null) {
     BUBBLE_SIZE("Kích thước & vị trí", BUBBLE),
     BUBBLE_ACTIONS("Thao tác", BUBBLE),
     BUBBLE_BEHAVIOUR("Hành vi", BUBBLE),
-    TRANSLATE("Dịch AI"),
-    AI_PROVIDER("Nhà cung cấp AI", TRANSLATE),
-    AI_LANGUAGE("Ngôn ngữ & câu lệnh", TRANSLATE),
-    AI_LOOK("Hiển thị bản dịch", TRANSLATE),
-    AI_SCREEN("Đọc màn hình", TRANSLATE),
+    AI_PROVIDER("Nhà cung cấp AI"),
     ASSISTANT("Trợ lý & Google app"),
     TRIGGER("Khi gọi CTS"),
     ACCESSIBILITY("Trợ năng & chạy nền"),
@@ -112,11 +108,7 @@ fun SettingsScreen(
                     SettingsPage.BUBBLE_SIZE -> bubbleSizePage()
                     SettingsPage.BUBBLE_ACTIONS -> bubbleActionsPage(refreshTick, power)
                     SettingsPage.BUBBLE_BEHAVIOUR -> bubbleBehaviourPage(refreshTick, power)
-                    SettingsPage.TRANSLATE -> translateMenu(refreshTick, onNavigate)
-                    SettingsPage.AI_PROVIDER -> aiProviderPage(refreshTick)
-                    SettingsPage.AI_LANGUAGE -> aiLanguagePage()
-                    SettingsPage.AI_LOOK -> aiLookPage()
-                    SettingsPage.AI_SCREEN -> aiScreenPage(refreshTick)
+                    SettingsPage.AI_PROVIDER -> aiPage(refreshTick)
                     SettingsPage.ASSISTANT -> assistantPage(refreshTick)
                     SettingsPage.TRIGGER -> triggerPage()
                     SettingsPage.ACCESSIBILITY -> accessibilityPage(refreshTick)

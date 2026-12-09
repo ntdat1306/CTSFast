@@ -83,20 +83,22 @@ internal fun UpdateBanner() {
                 .clip(RoundedCornerShape(22.dp))
                 .background(c.accentSoft)
                 .clickable { sheetOpen = true }
-                .padding(start = 14.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .padding(start = 14.dp, end = 4.dp, top = 12.dp, bottom = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             IconTile(R.drawable.ic_halo_download, accent = true)
-            Column(Modifier.weight(1f)) {
-                Text("Có bản mới ${release.version}", maxLines = 1, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = c.ink)
-                Text("Đang dùng ${BuildConfig.VERSION_NAME}", maxLines = 1, style = MaterialTheme.typography.bodySmall, color = c.ink2)
+            // The words have the card's width, the button under them: nothing is squeezed on a
+            // narrow screen, nor with a large text size.
+            Column(Modifier.weight(1f).padding(top = 2.dp)) {
+                Text("Có bản mới ${release.version}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = c.ink)
+                Text("Đang dùng ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall, color = c.ink2)
+                Button(
+                    onClick = { sheetOpen = true },
+                    modifier = Modifier.padding(top = 10.dp).heightIn(min = 36.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                ) { Text("Cập nhật", fontWeight = FontWeight.SemiBold) }
             }
-            Button(
-                onClick = { sheetOpen = true },
-                colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
-                contentPadding = PaddingValues(horizontal = 14.dp),
-            ) { Text("Cập nhật", fontWeight = FontWeight.SemiBold) }
             IconButton(modifier = Modifier.size(36.dp), onClick = {
                 Updater.dismiss(context, release.version)
                 dismissedNow = true

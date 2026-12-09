@@ -53,10 +53,7 @@ internal object Appearance {
         private set
     var font by mutableStateOf(AppFont.BE_VIETNAM)
         private set
-    /**
-     * Glass on what the floating button opens (the "Dịch câu" sheet, the "Dịch AI" bar and cards);
-     * never on the settings.
-     */
+    /** Glass on the "Dịch câu" sheet; never on the settings. */
     var glass by mutableStateOf(true)
         private set
 

@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
@@ -28,16 +27,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.ctsfast.R
+import com.ctsfast.translate.TextTranslate
 import com.ctsfast.translate.glass
 import com.ctsfast.translate.glassButton
 import com.ctsfast.translate.glassRim
-import com.ctsfast.translate.TextTranslate
 
 internal fun LazyListScope.appearancePage() {
     item { ModeSection() }
@@ -135,45 +131,16 @@ private fun TextSection() {
     }
 }
 
-/**
- * The glass on what the floating button opens, on or off, and a list of where it shows. The
- * settings themselves stay plain either way.
- */
+/** The glass of the "Dịch câu" sheet, on or off. The settings themselves stay plain either way. */
 @Composable
 private fun GlassSection() {
     val context = LocalContext.current
     Section("Hiệu ứng kính") {
         SwitchRow(
             "Hiệu ứng kính",
-            "Cho các màn hình mở từ nút nổi trông như kính trong",
+            "Bảng Dịch câu trong như kính, thấy mờ app phía sau (Android 12 trở lên). Trang cài đặt luôn giữ nguyên.",
             checked = Appearance.glass,
             onChange = { Appearance.setGlass(context, it) },
-        )
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Có hiệu ứng kính:", style = MaterialTheme.typography.labelLarge, color = Halo.colors.ink)
-            GlassPlace("Bảng Dịch câu", "kính trong, thấy mờ app phía sau (Android 12 trở lên)")
-            GlassPlace("Dịch AI", "thanh điều khiển, nút thu gọn thanh, thông báo trạng thái, thẻ bản dịch và menu \"Dịch · Sao chép\"")
-            Text(
-                "Trang cài đặt luôn giữ nguyên, không có hiệu ứng kính.",
-                style = MaterialTheme.typography.bodySmall,
-                color = Halo.colors.ink2,
-            )
-        }
-    }
-}
-
-@Composable
-private fun GlassPlace(name: String, what: String) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("•", style = MaterialTheme.typography.bodyMedium, color = Halo.colors.accent)
-        Text(
-            buildAnnotatedString {
-                withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = Halo.colors.ink)) { append(name) }
-                append(": ")
-                append(what)
-            },
-            style = MaterialTheme.typography.bodyMedium,
-            color = Halo.colors.ink2,
         )
     }
 }

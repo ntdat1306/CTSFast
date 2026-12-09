@@ -10,14 +10,13 @@ import android.graphics.Canvas as NativeCanvas
 import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.annotation.DrawableRes
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -826,8 +825,6 @@ private fun BubbleBehaviour(refreshTick: Int, power: BubblePower, actions: Boole
     var longPress by remember { mutableIntStateOf(initial.longPress) }
     val gestures = listOf(tapAction, longPress)
     val geminiChosen = BubbleSettings.ACTION_GEMINI in gestures
-    val translateChosen = BubbleSettings.ACTION_TRANSLATE in gestures
-    val translateProblem = remember(refreshTick, translateChosen) { if (translateChosen) com.ctsfast.translate.ScreenTranslate.problem(context) else null }
     // Re-read on resume: the user may just have installed Gemini or changed the default assistant.
     val gemini = remember(refreshTick) { SystemChecks.gemini(context) }
 
@@ -843,18 +840,10 @@ private fun BubbleBehaviour(refreshTick: Int, power: BubblePower, actions: Boole
                 longPress = it
                 prefs.edit().putInt(BubbleSettings.KEY_LONG_PRESS, it).apply()
             }
-            // The translation only speaks up when something stops it, with the way to fix it.
-            val translateBlocked = translateChosen && translateProblem != null
-            if (geminiChosen || translateBlocked) {
+            if (geminiChosen) {
                 GroupDivider()
                 Column(Modifier.padding(RowPadding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (geminiChosen) GeminiReadiness(gemini)
-                    if (translateBlocked) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            StatusChip(translateProblem!!, Tone.WARNING, Modifier.weight(1f, fill = false))
-                            SmallTonalButton("Sửa") { context.startActivity(SettingsActivity.intent(context, SettingsPage.TRANSLATE)) }
-                        }
-                    }
+                    GeminiReadiness(gemini)
                 }
             }
             GroupDivider()
@@ -995,14 +984,12 @@ private fun ActionChoice(title: String, selected: Int, onSelect: (Int) -> Unit) 
                     label = if (action == BubbleSettings.ACTION_CTS) "Circle to Search" else name,
                     detail = when (action) {
                         BubbleSettings.ACTION_CTS -> "Khoanh hoặc chạm vào thứ trên màn hình để tìm"
-                        BubbleSettings.ACTION_TRANSLATE -> "Dịch chữ trên màn hình bằng AI, hiện bản dịch ngay tại chỗ"
                         BubbleSettings.ACTION_TEXT -> "Gõ hoặc dán một câu, AI dịch sang tiếng Trung, Việt hoặc Anh"
                         BubbleSettings.ACTION_GEMINI -> "Mở bảng Gemini (Ask Gemini, có nút Live) như khi giữ nút nguồn"
                         else -> "Mở trang cài đặt này"
                     },
                     icon = when (action) {
                         BubbleSettings.ACTION_CTS -> R.drawable.ic_action_cts
-                        BubbleSettings.ACTION_TRANSLATE -> R.drawable.ic_action_translate
                         BubbleSettings.ACTION_TEXT -> R.drawable.ic_action_text
                         BubbleSettings.ACTION_GEMINI -> R.drawable.ic_provider_gemini
                         else -> R.drawable.ic_action_settings

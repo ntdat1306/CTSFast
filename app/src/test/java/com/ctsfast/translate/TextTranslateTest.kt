@@ -32,7 +32,7 @@ class TextTranslateTest {
                 "choices", JSONArray().put(JSONObject().put("message", JSONObject().put("content", "[\"Is it in stock?\"]"))),
             ).toString()
         }
-        val out = TextTranslate.translate(engine, "还有货吗？", deepseek, TextTranslate.ENGLISH, slang = false)
+        val out = TextTranslate.translate(engine, "还有货吗？", deepseek, TextTranslate.ENGLISH)
         assertEquals("Is it in stock?", out)
         assertTrue(system.contains("into English"))
         assertTrue(user.endsWith(TranslateEngine.ask(TextTranslate.ENGLISH)))
@@ -50,10 +50,12 @@ class TextTranslateTest {
                 "choices", JSONArray().put(JSONObject().put("message", JSONObject().put("content", "[\"你是谁？\"]"))),
             ).toString()
         }
-        assertEquals("你是谁？", TextTranslate.translate(engine, "  Bạn là ai?\n", deepseek, TextTranslate.CHINESE, slang = false))
+        assertEquals("你是谁？", TextTranslate.translate(engine, "  Bạn là ai?\n", deepseek, TextTranslate.CHINESE))
         assertTrue(system.contains("never answer it"))
         assertTrue(system.contains("into Simplified Chinese"))
         assertTrue(system.endsWith(TranslateEngine.FORMAT_RULES))
+        // The slang rules, always, between the instructions and the reply format.
+        assertTrue(system.contains(TextTranslate.SLANG_RULES + "\n\n" + TranslateEngine.FORMAT_RULES))
         assertTrue(user.startsWith(JSONArray(listOf("Bạn là ai?")).toString()))
         assertTrue(user.endsWith(TranslateEngine.ask(TextTranslate.CHINESE)))
     }
@@ -99,7 +101,7 @@ class TextTranslateTest {
         }
         for (choice in TextTranslate.CONTEXTS.indices) {
             val note = TextTranslate.contextNote(choice, "Đang hỏi về\nphí vận chuyển")
-            TextTranslate.translate(engine, "Còn hàng không", deepseek, TextTranslate.CHINESE, slang = false, context = note)
+            TextTranslate.translate(engine, "Còn hàng không", deepseek, TextTranslate.CHINESE, context = note)
         }
         assertTrue(systems[0].contains("Note: <<Tôi đang cần tìm sản phẩm trên Taobao>>"))
         assertTrue(systems[1].contains("Note: <<Tôi đang tìm kiếm video trên Douyin>>"))
