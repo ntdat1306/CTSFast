@@ -8,6 +8,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -21,10 +22,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ctsfast.settings.SheetStyle
@@ -91,4 +98,30 @@ internal fun AiThinking(track: Color, light: Color, modifier: Modifier = Modifie
             )
         }
     }
+}
+
+/** One line of [style], as tall as it is drawn. */
+@Composable
+internal fun lineHeight(style: TextStyle): Dp = with(LocalDensity.current) {
+    (if (style.lineHeight.isSp) style.lineHeight else style.fontSize * 1.5f).toDp()
+}
+
+/**
+ * A thin bar at the right edge showing where [scroll] is, when there is more than fits (Compose
+ * has none of its own). Put it before [verticalScroll] in the chain, so it stays in place.
+ */
+internal fun Modifier.scrollBar(scroll: ScrollState, color: Color): Modifier = drawWithContent {
+    drawContent()
+    val max = scroll.maxValue
+    if (max <= 0 || max == Int.MAX_VALUE) return@drawWithContent
+    val view = size.height
+    val thumb = (view * view / (view + max)).coerceAtLeast(16.dp.toPx())
+    val top = (view - thumb) * scroll.value / max
+    val width = 3.dp.toPx()
+    drawRoundRect(
+        color.copy(alpha = 0.45f),
+        topLeft = Offset(size.width - width, top),
+        size = Size(width, thumb),
+        cornerRadius = CornerRadius(width / 2),
+    )
 }

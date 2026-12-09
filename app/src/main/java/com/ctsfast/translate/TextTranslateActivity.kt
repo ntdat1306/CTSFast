@@ -70,8 +70,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -90,6 +93,7 @@ import com.ctsfast.settings.providerIcon
 import com.ctsfast.settings.sheetStyle
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -237,6 +241,13 @@ private fun TextTranslateSheet(
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
+    // "Đã sao chép" says so for a moment, then the button is "Sao chép" again, to copy once more.
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(2_000)
+            copied = false
+        }
+    }
     var target by remember { mutableStateOf(TranslateSettings.textTarget(context)) }
     val contexts = remember { TranslateSettings.contexts(context) }
     var picked by remember { mutableStateOf(TranslateSettings.pickedContext(context)) }
@@ -383,8 +394,9 @@ private fun TextTranslateSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text("Dịch sang", style = MaterialTheme.typography.bodyLarge, color = c.ink, modifier = Modifier.weight(1f))
-                    HaloSelect(
+                    // The name keeps its one line; the pill takes what is left, at the end, and cuts a long language with "…".
+                    Text("Dịch sang", style = MaterialTheme.typography.bodyLarge, color = c.ink, maxLines = 1, softWrap = false)
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { HaloSelect(
                         label = "Dịch sang",
                         options = TextTranslate.TARGETS.map { lang ->
                             SelectOption(lang.code, lang.label, emoji = TextTranslate.flag(lang), keywords = "${lang.promptName} ${lang.code}")
@@ -393,7 +405,7 @@ private fun TextTranslateSheet(
                         sheetTitle = "Dịch sang",
                         searchHint = "Tìm ngôn ngữ, ví dụ: Nhật, Thái",
                         trigger = { current, open -> LanguagePill(current?.emoji, current?.label.orEmpty(), open) },
-                    ) { code -> pickTarget(code) }
+                    ) { code -> pickTarget(code) } }
                 }
                 Box(Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(0.5.dp).background(c.line))
                 // None, the user's own (written on the "Ngữ cảnh Dịch câu" page), and the way there.
@@ -429,8 +441,6 @@ private fun TextTranslateSheet(
                     TextTranslate.lastText = it
                 },
                 placeholder = "Nhập hoặc dán câu cần dịch",
-                minLines = 3,
-                maxLines = 6,
             ) {
                 Row(
                     Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
@@ -473,18 +483,25 @@ private fun TextTranslateSheet(
             if (busy) {
                 AiThinking(c.ink.copy(alpha = 0.07f), sheet.frame, card.padding(horizontal = 16.dp, vertical = 18.dp))
             } else if (result.isNotEmpty()) {
-                Column(card.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 8.dp)) {
+                // End 6, as the field above: the two scroll bars in one line.
+                Column(card.padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 8.dp)) {
                     Text(
                         "${TextTranslate.flag(target)}  ${target.label}",
                         style = MaterialTheme.typography.labelMedium,
                         color = c.ink2,
                     )
-                    // At most a few lines; a longer one scrolls inside.
+                    // At most [VISIBLE_LINES]; a longer one scrolls inside, its bar on the right.
                     val style = MaterialTheme.typography.bodyLarge
-                    val line = with(LocalDensity.current) {
-                        (if (style.lineHeight.isSp) style.lineHeight else style.fontSize * 1.5f).toDp()
-                    }
-                    SelectionContainer(Modifier.padding(top = 6.dp, end = 8.dp).heightIn(max = line * RESULT_LINES).verticalScroll(rememberScrollState())) {
+                    val scroll = rememberScrollState()
+                    SelectionContainer(
+                        Modifier
+                            .padding(top = 6.dp)
+                            .fillMaxWidth()
+                            .heightIn(max = lineHeight(style) * VISIBLE_LINES)
+                            .scrollBar(scroll, c.ink2)
+                            .verticalScroll(scroll)
+                            .padding(end = 12.dp),
+                    ) {
                         Text(result, style = style, color = c.ink)
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -527,7 +544,7 @@ private fun LanguagePill(flag: String?, label: String, onClick: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (flag != null) Text(flag, fontSize = 16.sp)
-        Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = c.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = c.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Icon(painterResource(R.drawable.ic_halo_chevron), contentDescription = null, tint = c.accent, modifier = Modifier.size(14.dp).rotate(90f))
     }
 }
@@ -545,7 +562,7 @@ private fun ChoiceRow(label: String, value: String, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(label, style = MaterialTheme.typography.bodyLarge, color = c.ink)
+        Text(label, style = MaterialTheme.typography.bodyLarge, color = c.ink, maxLines = 1, softWrap = false)
         Text(
             value,
             Modifier.weight(1f),
@@ -562,16 +579,15 @@ private fun ChoiceRow(label: String, value: String, onClick: () -> Unit) {
 /**
  * A field of the sheet, outlined as Material's text fields (the settings' too): a thin outline at
  * rest, a thicker one in the accent while typing, Material's own widths. Its corners are the
- * sheet's blocks' (20), as it is one, buttons and all. [minLines] to [maxLines] high. [below]:
- * buttons inside the same outline, under the text.
+ * sheet's blocks' (20), as it is one, buttons and all. [VISIBLE_LINES] high: more text scrolls
+ * inside, its bar on the right (so the sheet never outgrows the screen). [below]: buttons inside
+ * the same outline, under the text.
  */
 @Composable
 private fun SheetField(
     value: String,
     onValueChange: (String) -> Unit,
     placeholder: String,
-    minLines: Int = 1,
-    maxLines: Int = minLines,
     imeAction: ImeAction = ImeAction.Default,
     below: (@Composable () -> Unit)? = null,
 ) {
@@ -590,26 +606,55 @@ private fun SheetField(
                 shape,
             ),
     ) {
-        BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
-            textStyle = style,
-            cursorBrush = SolidColor(c.accent),
-            singleLine = maxLines == 1,
-            minLines = minLines,
-            maxLines = maxLines,
-            keyboardOptions = KeyboardOptions(autoCorrectEnabled = true, imeAction = imeAction),
-            interactionSource = interaction,
-            modifier = Modifier.fillMaxWidth(),
-            decorationBox = { inner ->
-                Box(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-                    if (value.isEmpty()) {
-                        Text(placeholder, style = style, color = c.ink2.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val scroll = rememberScrollState()
+        // The field's own value, to know where the cursor is; the text set from outside (paste,
+        // clear) replaces it, the cursor then at the end.
+        var field by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+        if (field.text != value) field = TextFieldValue(value, TextRange(value.length))
+        var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+        // Typing past the third line: the box scrolls along, so the cursor is always in sight.
+        LaunchedEffect(field.text, field.selection, layout) {
+            val l = layout ?: return@LaunchedEffect
+            val at = field.selection.end.coerceIn(0, l.layoutInput.text.length)
+            val cursor = l.getCursorRect(at)
+            val view = scroll.viewportSize
+            if (view <= 0) return@LaunchedEffect
+            when {
+                cursor.bottom > scroll.value + view -> scroll.scrollTo((cursor.bottom - view).toInt() + 1)
+                cursor.top < scroll.value -> scroll.scrollTo(cursor.top.toInt())
+            }
+        }
+        Box(
+            Modifier
+                .padding(start = 16.dp, end = 6.dp, top = 14.dp, bottom = 14.dp)
+                .heightIn(max = lineHeight(style) * VISIBLE_LINES)
+                .scrollBar(scroll, c.ink2)
+                .verticalScroll(scroll)
+                .padding(end = 10.dp),
+        ) {
+            BasicTextField(
+                value = field,
+                onValueChange = {
+                    field = it
+                    if (it.text != value) onValueChange(it.text)
+                },
+                onTextLayout = { layout = it },
+                textStyle = style,
+                cursorBrush = SolidColor(c.accent),
+                minLines = VISIBLE_LINES,
+                keyboardOptions = KeyboardOptions(autoCorrectEnabled = true, imeAction = imeAction),
+                interactionSource = interaction,
+                modifier = Modifier.fillMaxWidth(),
+                decorationBox = { inner ->
+                    Box {
+                        if (value.isEmpty()) {
+                            Text(placeholder, style = style, color = c.ink2.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        inner()
                     }
-                    inner()
-                }
-            },
-        )
+                },
+            )
+        }
         below?.invoke()
     }
 }
@@ -644,7 +689,8 @@ private const val NO_CONTEXT = -1
 private const val EDIT_CONTEXTS = -2
 
 /** The most lines of the translation shown at once. */
-private const val RESULT_LINES = 6
+/** The most lines the text and its translation show; the rest scrolls. */
+private const val VISIBLE_LINES = 3
 
 /**
  * The sheet's type scale, as Material 3 and iOS set it: text typed and read 16 in the regular
