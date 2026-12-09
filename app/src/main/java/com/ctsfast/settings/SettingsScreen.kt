@@ -104,7 +104,7 @@ fun SettingsScreen(
                 item { Header(page, onNavigate, power) }
                 when (page) {
                     null -> homePage(home!!, power, onTestTrigger, onNavigate)
-                    SettingsPage.BUBBLE -> bubbleMenu(refreshTick, onNavigate)
+                    SettingsPage.BUBBLE -> bubbleMenu(refreshTick, power, onNavigate)
                     SettingsPage.BUBBLE_LOOK -> bubbleLookPage()
                     SettingsPage.BUBBLE_SIZE -> bubbleSizePage()
                     SettingsPage.BUBBLE_ACTIONS -> bubbleActionsPage(refreshTick, power)

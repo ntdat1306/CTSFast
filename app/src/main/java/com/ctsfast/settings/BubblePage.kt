@@ -12,6 +12,8 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -35,6 +37,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -59,6 +62,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -86,14 +90,19 @@ import com.ctsfast.entry.bubble.Bubble
 import com.ctsfast.entry.bubble.BubblePainter
 import com.ctsfast.entry.bubble.BubbleSettings
 import com.ctsfast.entry.bubble.QsTiles
+import com.ctsfast.translate.motionOff
 import com.ctsfast.trigger.TriggerConfig
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 /** "Bong bóng": its settings in four groups, each a page of its own, so none is a long scroll. */
-internal fun LazyListScope.bubbleMenu(refreshTick: Int, onNavigate: (SettingsPage?) -> Unit) {
+internal fun LazyListScope.bubbleMenu(refreshTick: Int, power: BubblePower, onNavigate: (SettingsPage?) -> Unit) {
+    // First thing on the page: the QS tile and the shortcut open it when the permission is missing.
+    if (!power.canDraw) item { OverlayPermissionBanner(power) }
     item { BubbleMenu(refreshTick, onNavigate) }
-    item { KeepAliveTip() }
+    // Keeping the button alive matters once it can show at all.
+    if (power.canDraw) item { KeepAliveTip() }
 }
 
 internal fun LazyListScope.bubbleLookPage() {
@@ -866,20 +875,6 @@ private fun BubbleBehaviour(refreshTick: Int, power: BubblePower, actions: Boole
             )
             return@HaloCard
         }
-        if (!power.canDraw) {
-            Row(
-                Modifier.fillMaxWidth().padding(RowPadding),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    RowText("Hiển thị trên ứng dụng khác", "Cần quyền này để nút nổi hiện lên")
-                    StatusChip("Chưa cấp", Tone.WARNING)
-                }
-                SmallTonalButton("Cấp quyền") { SystemChecks.openOverlayPermissionSettings(context) }
-            }
-            GroupDivider()
-        }
         SwitchRow(
             title = "Ẩn nút khỏi ảnh chụp CTS",
             subtitle = "Chờ nút ẩn hẳn (~1–2 khung hình) rồi mới gọi",
@@ -1043,6 +1038,41 @@ private fun GeminiReadiness(status: GeminiStatus) {
             }
         }
         Hint("Bảng hiện ra là trợ lý đang chọn trong Google app: nếu thấy Google Assistant cũ, mở app Gemini và chuyển sang Gemini.")
+    }
+}
+
+/**
+ * The floating button cannot show without "Hiển thị trên ứng dụng khác": says so at the top of the
+ * Bubble page, with the way to grant it. Granted, back here, the button turns on (what the tile or
+ * the shortcut that led here was for), as the header's switch does.
+ */
+@Composable
+private fun OverlayPermissionBanner(power: BubblePower) {
+    val c = Halo.colors
+    // On showing, the card's fill flashes twice (~1.6 s) to the warning's light yellow ([HaloColors.warningSoft]),
+    // to catch the eye; then rests white. Not at all with the phone's animations off.
+    val flash = remember { Animatable(0f) }
+    val still = motionOff()
+    LaunchedEffect(Unit) {
+        if (still) return@LaunchedEffect
+        // After the page has slid in, or the flash is over before it is seen.
+        delay(400)
+        repeat(2) {
+            flash.animateTo(1f, tween(350))
+            flash.animateTo(0f, tween(450))
+        }
+    }
+    // A row as the home page's checklist has: the "!" badge, what is missing, the button.
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(CardShape)
+            .background(lerp(c.surface, c.warningSoft, flash.value))
+            .padding(vertical = 6.dp),
+    ) {
+        CheckRow("Quyền hiển thị", "Chưa cấp", ok = null) {
+            SmallTonalButton("Cấp quyền") { power.set(true) }
+        }
     }
 }
 
