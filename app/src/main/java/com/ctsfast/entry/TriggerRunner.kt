@@ -93,6 +93,8 @@ object TriggerRunner {
                     success = o.success,
                     error = o.error?.let { "${it.javaClass.simpleName}: ${it.message}" }
                         ?: if (!o.success) "showSessionFromSession trả về false" else null,
+                    // After the call, so it costs CTS nothing: one package lookup.
+                    googleVersion = SystemChecks.googleVersion(context),
                 )
             )
         }.onFailure { Log.e(TAG, "history write failed", it) }

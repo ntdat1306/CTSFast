@@ -43,7 +43,8 @@ internal object Appearance {
     private const val KEY_PALETTE = "ui_palette"
     private const val KEY_TEXT_SIZE = "ui_text_size"
     private const val KEY_FONT = "ui_font"
-    private const val KEY_GLASS = "ui_glass"
+    /** "Hiệu ứng kính" of the "Dịch câu" sheet, removed in 1.36: dropped from older settings. */
+    private const val KEY_GLASS_REMOVED = "ui_glass"
 
     var mode by mutableStateOf(ThemeMode.SYSTEM)
         private set
@@ -52,9 +53,6 @@ internal object Appearance {
     var textSize by mutableStateOf(TextSize.MEDIUM)
         private set
     var font by mutableStateOf(AppFont.BE_VIETNAM)
-        private set
-    /** Glass on the "Dịch câu" sheet; never on the settings. */
-    var glass by mutableStateOf(true)
         private set
 
     private var loaded = false
@@ -71,7 +69,7 @@ internal object Appearance {
         palette = paletteById(p.getString(KEY_PALETTE, null))
         textSize = enumOr(p.getString(KEY_TEXT_SIZE, null), TextSize.MEDIUM)
         font = enumOr(p.getString(KEY_FONT, null), AppFont.BE_VIETNAM)
-        glass = p.getBoolean(KEY_GLASS, true)
+        if (p.contains(KEY_GLASS_REMOVED)) p.edit().remove(KEY_GLASS_REMOVED).apply()
         loaded = true
     }
 
@@ -97,11 +95,6 @@ internal object Appearance {
         TriggerConfig.prefs(context).edit().putString(KEY_FONT, value.name).apply()
     }
 
-    fun setGlass(context: Context, value: Boolean) {
-        glass = value
-        TriggerConfig.prefs(context).edit().putBoolean(KEY_GLASS, value).apply()
-    }
-
     /** Whether the screens are dark, given the phone's setting ([systemDark]). */
     fun isDark(systemDark: Boolean): Boolean = when (mode) {
         ThemeMode.SYSTEM -> systemDark
@@ -122,11 +115,11 @@ internal fun appColors(palette: Palette, dark: Boolean): HaloColors =
     }
 
 /**
- * The "Dịch câu" sheet's colours: glass over the glow. Dark, it is [Palette.deep] near black,
+ * The "Dịch câu" sheet's colours. Dark, it is [Palette.deep] near black,
  * lit with [Palette.pale] (the accent); light, a white with a breath of [Palette.pale], the accent
- * the palette's light one. Its greys are black or white through glass, so the glow shows through.
+ * the palette's light one. Its greys are black or white, a little see-through.
  */
-internal fun glassColors(palette: Palette, dark: Boolean): HaloColors =
+internal fun sheetColors(palette: Palette, dark: Boolean): HaloColors =
     if (dark) {
         val p = palette.pale
         HaloColors(
@@ -146,7 +139,7 @@ internal fun glassColors(palette: Palette, dark: Boolean): HaloColors =
         HaloColors(
             bg = surface, surface = surface,
             surface2 = Color(0x0F000000), surface3 = Color(0x14000000), line = Color(0x24000000),
-            // Hints a shade darker than on a card: the glass lets the app behind show through.
+            // Hints a shade darker than on a card.
             ink = HaloLight.ink, ink2 = Color(0xFF3F4553), tick = HaloLight.tick,
             accent = palette.light, onAccent = Color.White, accentSoft = palette.light.copy(alpha = 0.12f),
             switchOff = HaloLight.switchOff,
@@ -159,72 +152,28 @@ internal fun glassColors(palette: Palette, dark: Boolean): HaloColors =
     }
 
 /**
- * The "Dịch câu" sheet as a pane of liquid glass, as on iOS: the screen behind blurred through
- * a [tint] ([solid] where the phone cannot blur), its controls clear glass ([fill]) and its edges
- * catching the light, bright at the top left ([rimLight]) and faint at the bottom right
- * ([rimShade]), with a [sheen] across the top. The "Dịch" button is glass tinted with the accent,
- * one colour a little see-through ([button], text [onButton]); [frame] rims the translation.
- *
- * Without the glass ([on] false: turned off on the "Giao diện" page) the same parts are plain: a
- * solid pane, lightly shaded controls with an even hairline, no sheen, a solid button.
+ * The parts of the "Dịch câu" sheet: a solid [pane] with a hairline [rim] along its top, lightly
+ * shaded fields ([fill], no outline), a solid "Dịch" [button] (text [onButton]), and the accent
+ * [frame] tinting the translation.
  */
-internal class GlassStyle(
-    val tint: Color,
-    val solid: Color,
+internal class SheetStyle(
+    val pane: Color,
     val fill: Color,
-    val rimLight: Color,
-    val rimShade: Color,
-    val sheen: Color,
+    val rim: Color,
     val button: Color,
     val onButton: Color,
     val frame: Color,
 )
 
-internal fun glassStyle(palette: Palette, dark: Boolean, on: Boolean = true): GlassStyle {
-    val deep = palette.deep
-    val pale = palette.pale
-    if (!on) {
-        val solid = glassColors(palette, dark).surface
-        val shade = if (dark) Color.White else Color.Black
-        val lit = glassStyle(palette, dark)
-        return GlassStyle(
-            tint = solid,
-            solid = solid,
-            fill = shade.copy(alpha = if (dark) 0.06f else 0.035f),
-            rimLight = shade.copy(alpha = 0.12f),
-            rimShade = shade.copy(alpha = 0.12f),
-            sheen = Color.Transparent,
-            button = lit.button.copy(alpha = 1f),
-            onButton = lit.onButton,
-            frame = lit.frame,
-        )
-    }
-    return if (dark) {
-        val base = lerp(Color(0xFF0A0B0E), deep, 0.35f)
-        GlassStyle(
-            tint = base.copy(alpha = 0.7f),
-            solid = base.copy(alpha = 0.97f),
-            fill = Color.White.copy(alpha = 0.09f),
-            rimLight = Color.White.copy(alpha = 0.5f),
-            rimShade = Color.White.copy(alpha = 0.12f),
-            sheen = Color.White.copy(alpha = 0.08f),
-            button = pale.copy(alpha = 0.9f),
-            onButton = deep,
-            frame = pale,
-        )
-    } else {
-        val accent = palette.light
-        val base = lerp(Color.White, pale, 0.14f)
-        GlassStyle(
-            tint = base.copy(alpha = 0.62f),
-            solid = base.copy(alpha = 0.97f),
-            fill = Color.White.copy(alpha = 0.55f),
-            rimLight = Color.White,
-            rimShade = Color.White.copy(alpha = 0.45f),
-            sheen = Color.White.copy(alpha = 0.45f),
-            button = lerp(accent, deep, 0.12f).copy(alpha = 0.9f),
-            onButton = Color.White,
-            frame = accent,
-        )
-    }
+internal fun sheetStyle(palette: Palette, dark: Boolean): SheetStyle {
+    val shade = if (dark) Color.White else Color.Black
+    return SheetStyle(
+        pane = sheetColors(palette, dark).surface,
+        // Without an outline, a shade more than before, so a field still stands out from the pane.
+        fill = shade.copy(alpha = if (dark) 0.08f else 0.05f),
+        rim = shade.copy(alpha = 0.12f),
+        button = if (dark) palette.pale else lerp(palette.light, palette.deep, 0.12f),
+        onButton = if (dark) palette.deep else Color.White,
+        frame = if (dark) palette.pale else palette.light,
+    )
 }

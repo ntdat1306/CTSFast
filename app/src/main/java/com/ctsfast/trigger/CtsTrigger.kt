@@ -66,7 +66,7 @@ object CtsTrigger {
 
     /**
      * Resolves the cache on a short-lived background thread, unless it is already resolved or a
-     * resolve is in flight. The single entry point for prewarming (app start, tile, accessibility,
+     * resolve is in flight. The single entry point for prewarming (app start, tile, floating button,
      * floating button), so no caller ever blocks its main thread on reflection.
      */
     fun prepareAsync() {

@@ -11,13 +11,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
 import com.ctsfast.BuildConfig
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 /**
  * Checks GitHub for a newer release ([Releases]), downloads its APK, checks it against the SHA-256
@@ -45,6 +49,30 @@ object Updater {
 
     var state by mutableStateOf<State>(State.Idle)
         private set
+
+    /**
+     * Where checks and downloads run: the app's, not a screen's. Run in a screen's scope, leaving
+     * the page while it checked cancelled it halfway and left "Đang kiểm tra…" for good.
+     */
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    /** [check], carried on whatever page the user goes to. */
+    fun startCheck(context: Context, quiet: Boolean = false) {
+        val app = context.applicationContext
+        scope.launch { check(app, quiet) }
+    }
+
+    /** [checkOnOpen], carried on whatever page the user goes to. */
+    fun startCheckOnOpen(context: Context) {
+        val app = context.applicationContext
+        scope.launch { checkOnOpen(app) }
+    }
+
+    /** [download], carried on whatever page the user goes to. */
+    fun startDownload(context: Context, release: Releases.Release) {
+        val app = context.applicationContext
+        scope.launch { download(app, release) }
+    }
 
     /** The newer release found by the last check, kept while it is downloaded (or it failed). */
     val available: Releases.Release?
@@ -85,7 +113,16 @@ object Updater {
         if (state is State.Checking || state is State.Downloading) return
         val before = state
         state = State.Checking
-        val result = withContext(Dispatchers.IO) { runCatching { fetchLatest() } }
+        try {
+            check(before, quiet)
+        } finally {
+            // Cut short (cancelled): back to where it was, never stuck on "checking".
+            if (state is State.Checking) state = if (before is State.Checking) State.Idle else before
+        }
+    }
+
+    private suspend fun check(before: State, quiet: Boolean) {
+        val result = withContext(Dispatchers.IO) { runCatching { fetchJson(Releases.LATEST_URL) } }
         state = result.fold(
             onSuccess = { json ->
                 val release = json?.let { runCatching { Releases.parse(it) }.getOrNull() }
@@ -102,9 +139,22 @@ object Updater {
         )
     }
 
-    /** The latest release as the API gives it (JSON), or null if there is none yet. */
-    private fun fetchLatest(): String? {
-        val connection = URL(Releases.LATEST_URL).openConnection() as HttpURLConnection
+    /** The notes of the installed version's release, once read ("Thông tin phiên bản"). */
+    private var installedNotes: String? = null
+
+    /**
+     * The notes (Markdown) of the installed version's own release on GitHub, read once; null when
+     * it has no release there (a build of its own). Throws when GitHub cannot be reached.
+     */
+    suspend fun installedNotes(): String? {
+        installedNotes?.let { return it }
+        val json = withContext(Dispatchers.IO) { fetchJson(Releases.tagUrl(BuildConfig.VERSION_NAME)) } ?: return null
+        return JSONObject(json).optString("body").also { installedNotes = it }
+    }
+
+    /** What the API answers at [url] (JSON), or null for a 404 (no such release, or none yet). */
+    private fun fetchJson(url: String): String? {
+        val connection = URL(url).openConnection() as HttpURLConnection
         try {
             connection.connectTimeout = TIMEOUT_MS
             connection.readTimeout = TIMEOUT_MS
@@ -123,6 +173,15 @@ object Updater {
     suspend fun download(context: Context, release: Releases.Release) {
         if (state is State.Downloading) return
         state = State.Downloading(release, 0, release.apkSize)
+        try {
+            downloadNow(context, release)
+        } finally {
+            // Cut short (cancelled): say so, never stuck on "downloading".
+            if (state is State.Downloading) state = State.Failed("Tải bản cập nhật bị gián đoạn. Thử lại.", release)
+        }
+    }
+
+    private suspend fun downloadNow(context: Context, release: Releases.Release) {
         val result = withContext(Dispatchers.IO) {
             runCatching {
                 val dir = File(context.cacheDir, "updates").apply { mkdirs() }

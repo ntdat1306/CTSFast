@@ -1,13 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.ctsfast.settings
 
-import androidx.annotation.DrawableRes
-import androidx.core.view.WindowCompat
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.remember
 import android.app.Activity
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,6 +23,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -44,6 +40,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,8 +55,11 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -67,7 +68,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 import com.ctsfast.R
+import kotlin.math.abs
 
 /*
  * "Halo", the Settings design system: a cool grey ground, white cards, bold ink and a single indigo
@@ -210,9 +213,12 @@ internal fun Typography.scaled(k: Float): Typography = if (k == 1f) this else Ty
     labelLarge = labelLarge.scaled(k), labelMedium = labelMedium.scaled(k), labelSmall = labelSmall.scaled(k),
 )
 
-/** Corner radii: sm 8, md 14, lg 22 (cards), full (buttons, chips). */
+/**
+ * Corner radii: sm 8, md 14, lg 22 (cards), full (buttons, chips). Text fields take extraSmall
+ * (Material's own choice): 14, as md, so they sit well in a 22 card (8 looked square).
+ */
 private val HaloShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
+    extraSmall = RoundedCornerShape(14.dp),
     small = RoundedCornerShape(8.dp),
     medium = RoundedCornerShape(14.dp),
     large = RoundedCornerShape(22.dp),
@@ -223,15 +229,15 @@ internal val CardShape = RoundedCornerShape(22.dp)
 
 /**
  * The app's theme, as set on the "Giao diện" page: light or dark, the palette's accent, the font
- * and the size of the text. [glass]: the "Dịch câu" sheet's colours (see [glassColors]).
+ * and the size of the text. [sheet]: the "Dịch câu" sheet's colours (see [sheetColors]).
  */
 @Composable
-internal fun HaloTheme(glass: Boolean = false, content: @Composable () -> Unit) {
+internal fun HaloTheme(sheet: Boolean = false, content: @Composable () -> Unit) {
     val context = LocalContext.current
     Appearance.ensureLoaded(context)
     val dark = Appearance.isDark(isSystemInDarkTheme())
     val palette = Appearance.palette
-    val c = if (glass) glassColors(palette, dark) else appColors(palette, dark)
+    val c = if (sheet) sheetColors(palette, dark) else appColors(palette, dark)
     val scheme = (if (dark) darkColorScheme() else lightColorScheme()).copy(
         primary = c.accent, onPrimary = c.onAccent,
         primaryContainer = c.accentSoft, onPrimaryContainer = c.accent,
@@ -512,4 +518,14 @@ internal fun IconTile(@DrawableRes icon: Int, accent: Boolean) {
     ) {
         Icon(painterResource(icon), contentDescription = null, tint = if (accent) c.accent else c.ink, modifier = Modifier.size(22.dp))
     }
+}
+
+/** Compact tonal action inside a row (36 dp). */
+@Composable
+internal fun SmallTonalButton(text: String, onClick: () -> Unit) {
+    FilledTonalButton(
+        onClick = onClick,
+        modifier = Modifier.heightIn(min = 36.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+    ) { Text(text, style = MaterialTheme.typography.labelLarge, fontSize = 14.sp) }
 }

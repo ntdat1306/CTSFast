@@ -16,6 +16,9 @@ object Releases {
     /** The latest release (not a draft nor a pre-release), as JSON. */
     const val LATEST_URL = "https://api.github.com/repos/$REPO/releases/latest"
 
+    /** The release of [version] ("1.35"), as JSON: its tag is "v" and the version. */
+    fun tagUrl(version: String) = "https://api.github.com/repos/$REPO/releases/tags/v$version"
+
     /** The releases' page, for a browser. */
     const val PAGE_URL = "https://github.com/$REPO/releases"
 

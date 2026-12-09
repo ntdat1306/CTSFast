@@ -19,10 +19,13 @@ data class TriggerRecord(
     val callMs: Long,
     val success: Boolean,
     val error: String?,
+    /** The Google app's version at the time (it is what opens CTS); null if not installed or not recorded (before 1.36). */
+    val googleVersion: String? = null,
 ) {
     fun serialize(): String = listOf(
         wallTimeMs, source.name, if (cold) 1 else 0, procToEntryMs, entryToCallMs, delayMs, resolveMs, callMs,
         if (success) 1 else 0, error.orEmpty().replace(Regex("[\\t\\n\\r]"), " ").take(160),
+        googleVersion.orEmpty().replace(Regex("[\\t\\n\\r]"), " ").take(40),
     ).joinToString("\t")
 
     companion object {
@@ -39,6 +42,7 @@ data class TriggerRecord(
                 callMs = f[7].toLong(),
                 success = f[8] == "1",
                 error = f.getOrNull(9)?.takeIf { it.isNotEmpty() },
+                googleVersion = f.getOrNull(10)?.takeIf { it.isNotEmpty() },
             )
         }.getOrNull()
     }
@@ -64,5 +68,41 @@ object TriggerHistory {
 
     fun clear(context: Context) {
         prefs(context).edit().remove(KEY).apply()
+    }
+}
+
+/** The history at a glance ("Lịch sử gọi CTS"): how often CTS opened and how fast. */
+data class HistorySummary(
+    val count: Int,
+    val successes: Int,
+    /** Median t1 − t0 and t2 − t1 over the successful triggers, in ms; -1 when there are none. */
+    val medianEntryToCallMs: Long,
+    val medianCallMs: Long,
+    /** Triggers that had to start the app's process first. */
+    val coldStarts: Int,
+    /** The successful trigger that took longest from tap to the system call (t2 − t0), or null. */
+    val slowest: TriggerRecord?,
+) {
+    val successPercent: Int get() = if (count == 0) 0 else (successes * 100 + count / 2) / count
+
+    companion object {
+        fun of(records: List<TriggerRecord>): HistorySummary {
+            val ok = records.filter { it.success }
+            return HistorySummary(
+                count = records.size,
+                successes = ok.size,
+                medianEntryToCallMs = median(ok.map { it.entryToCallMs }),
+                medianCallMs = median(ok.map { it.callMs }),
+                coldStarts = records.count { it.cold },
+                slowest = ok.maxByOrNull { it.entryToCallMs + it.callMs },
+            )
+        }
+
+        /** The middle value (the lower of the two middle ones for an even count), or -1 for none. */
+        fun median(values: List<Long>): Long {
+            if (values.isEmpty()) return -1
+            val sorted = values.sorted()
+            return sorted[(sorted.size - 1) / 2]
+        }
     }
 }

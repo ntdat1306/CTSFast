@@ -9,17 +9,22 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -37,16 +42,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.ctsfast.R
+import java.text.Normalizer
 import kotlinx.coroutines.launch
 
 /**
@@ -65,7 +72,21 @@ internal data class SelectOption<T>(
     val iconAccent: Boolean = false,
     val emoji: String? = null,
     val leading: (@Composable () -> Unit)? = null,
+    /** More words a search finds it by (its name in another language, a code). */
+    val keywords: String = "",
 )
+
+/** [text] made easy to compare: lower case, no accents ("Tiếng Đức" → "tieng duc"). */
+internal fun searchKey(text: String): String =
+    Normalizer.normalize(text.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").replace('đ', 'd')
+
+/** Whether [option] matches [query]: every word of it is in the name, the line under it or the keywords. */
+internal fun matches(option: SelectOption<*>, query: String): Boolean {
+    val words = searchKey(query).split(' ').filter { it.isNotEmpty() }
+    if (words.isEmpty()) return true
+    val key = searchKey(listOfNotNull(option.label, option.detail, option.keywords).joinToString(" "))
+    return words.all { it in key }
+}
 
 /** An option's icon on a small tile, so logos of any shape and colour sit alike. */
 @Composable
@@ -111,10 +132,10 @@ internal fun <T> HaloSelect(
     options: List<SelectOption<T>>,
     selected: T,
     sheetTitle: String = label,
-    /** The field's fill: the card's colour, or none over a background of its own (glass). */
-    container: Color = Halo.colors.surface,
     /** Drawn in the field's place, when given: the current choice, and what opens the list. */
     trigger: (@Composable (current: SelectOption<T>?, open: () -> Unit) -> Unit)? = null,
+    /** When given, the list has a search field with this hint, and takes most of the screen. */
+    searchHint: String? = null,
     onSelect: (T) -> Unit,
 ) {
     val c = Halo.colors
@@ -123,12 +144,12 @@ internal fun <T> HaloSelect(
 
     if (trigger != null) trigger(current) { open = true } else Box {
         OutlinedTextField(
+            colors = haloFieldColors(),
             value = current?.label.orEmpty(),
             onValueChange = {},
             readOnly = true,
             singleLine = true,
             label = { Text(label) },
-            textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.ink),
             leadingIcon = current?.takeIf { it.icon != null || it.emoji != null || it.leading != null }?.let { option -> { OptionIcon(option, tile = 32.dp) } },
             trailingIcon = {
                 Icon(
@@ -138,15 +159,6 @@ internal fun <T> HaloSelect(
                     modifier = Modifier.size(20.dp).rotate(90f),
                 )
             },
-            shape = RoundedCornerShape(14.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = c.line,
-                unfocusedBorderColor = c.line,
-                focusedLabelColor = c.ink2,
-                unfocusedLabelColor = c.ink2,
-                focusedContainerColor = container,
-                unfocusedContainerColor = container,
-            ),
             modifier = Modifier.fillMaxWidth(),
         )
         // The field only shows the choice: a tap anywhere on it opens the list. (Its label sits on
@@ -155,7 +167,7 @@ internal fun <T> HaloSelect(
             Modifier
                 .matchParentSize()
                 .padding(top = 8.dp)
-                .clip(RoundedCornerShape(14.dp))
+                .clip(OutlinedTextFieldDefaults.shape)
                 .clickable(role = Role.DropdownList) { open = true }
                 .semantics { contentDescription = "$label: ${current?.label.orEmpty()}" },
         )
@@ -180,11 +192,25 @@ internal fun <T> HaloSelect(
                 color = c.ink,
                 modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp),
             )
+            var query by rememberSaveable { mutableStateOf("") }
+            val shown = if (searchHint == null) options else options.filter { matches(it, query) }
+            if (searchHint != null) SearchField(query, { query = it }, searchHint)
             LazyColumn(
-                Modifier.fillMaxWidth().navigationBarsPadding(),
+                // With a search the list keeps its height as it narrows, so the field stays put.
+                (if (searchHint != null) Modifier.fillMaxHeight(0.85f) else Modifier).fillMaxWidth().navigationBarsPadding().imePadding(),
                 contentPadding = PaddingValues(bottom = 16.dp),
             ) {
-                items(options) { option ->
+                if (shown.isEmpty()) {
+                    item {
+                        Text(
+                            "Không tìm thấy \"$query\"",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = c.ink2,
+                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
+                        )
+                    }
+                }
+                items(shown) { option ->
                     val chosen = option.value == selected
                     Row(
                         Modifier
@@ -235,4 +261,42 @@ internal fun <T> HaloSelect(
             }
         }
     }
+}
+
+/** The list's search: a rounded field with a magnifier, and a cross that empties it. */
+@Composable
+private fun SearchField(query: String, onChange: (String) -> Unit, hint: String) {
+    val c = Halo.colors
+    val style = MaterialTheme.typography.bodyLarge.copy(color = c.ink)
+    BasicTextField(
+        value = query,
+        onValueChange = onChange,
+        singleLine = true,
+        textStyle = style,
+        cursorBrush = SolidColor(c.accent),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .background(c.surface2),
+        decorationBox = { inner ->
+            Row(
+                Modifier.heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(painterResource(R.drawable.ic_halo_search), contentDescription = null, tint = c.ink2, modifier = Modifier.size(20.dp))
+                Box(Modifier.weight(1f)) {
+                    if (query.isEmpty()) Text(hint, style = style, color = c.ink2)
+                    inner()
+                }
+                if (query.isNotEmpty()) {
+                    IconButton(onClick = { onChange("") }) {
+                        Icon(painterResource(R.drawable.ic_halo_close), contentDescription = "Xoá", tint = c.ink2, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        },
+    )
 }

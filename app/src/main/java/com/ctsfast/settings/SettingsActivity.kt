@@ -20,7 +20,7 @@ import com.ctsfast.trigger.TriggerSource
 
 /**
  * Settings, diagnostics and onboarding: a home list that opens sub-pages. Reached via the launcher shortcut, the QS
- * tile long-press, the floating button long-press / notification, or the accessibility settings.
+ * tile long-press, or the floating button long-press / notification.
  * Never on the trigger path.
  */
 class SettingsActivity : ComponentActivity() {

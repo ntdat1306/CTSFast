@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
@@ -36,7 +35,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -141,7 +139,7 @@ private fun BubbleMenu(refreshTick: Int, onNavigate: (SettingsPage?) -> Unit) {
         },
         MenuEntry(
             R.drawable.ic_halo_play, true, SettingsPage.BUBBLE_ACTIONS.title,
-            "Chạm: ${BubbleSettings.actionVerb(s.tapAction)} · Giữ: ${BubbleSettings.actionVerb(s.longPress)}",
+            "Chạm: ${BubbleSettings.actionVerb(s.tapAction)} · Chạm đúp: ${BubbleSettings.actionVerb(s.doubleTap)} · Giữ: ${BubbleSettings.actionVerb(s.longPress)}",
         ) { onNavigate(SettingsPage.BUBBLE_ACTIONS) },
         MenuEntry(
             R.drawable.ic_halo_bolt, true, SettingsPage.BUBBLE_BEHAVIOUR.title,
@@ -823,7 +821,8 @@ private fun BubbleBehaviour(refreshTick: Int, power: BubblePower, actions: Boole
     val initial = remember { BubbleSettings.load(context) }
     var tapAction by remember { mutableIntStateOf(initial.tapAction) }
     var longPress by remember { mutableIntStateOf(initial.longPress) }
-    val gestures = listOf(tapAction, longPress)
+    var doubleTap by remember { mutableIntStateOf(initial.doubleTap) }
+    val gestures = listOf(tapAction, doubleTap, longPress)
     val geminiChosen = BubbleSettings.ACTION_GEMINI in gestures
     // Re-read on resume: the user may just have installed Gemini or changed the default assistant.
     val gemini = remember(refreshTick) { SystemChecks.gemini(context) }
@@ -834,6 +833,19 @@ private fun BubbleBehaviour(refreshTick: Int, power: BubblePower, actions: Boole
             ActionChoice("Chạm nút nổi", tapAction) {
                 tapAction = it
                 prefs.edit().putInt(BubbleSettings.KEY_TAP_ACTION, it).apply()
+            }
+            GroupDivider()
+            ActionChoice(
+                "Chạm đúp nút nổi",
+                doubleTap,
+                hint = if (doubleTap != BubbleSettings.ACTION_NONE) {
+                    "Khi có thao tác chạm đúp, chạm một lần sẽ chờ khoảng 0,3 giây để xem bạn có chạm tiếp không."
+                } else {
+                    null
+                },
+            ) {
+                doubleTap = it
+                prefs.edit().putInt(BubbleSettings.KEY_DOUBLE_TAP, it).apply()
             }
             GroupDivider()
             ActionChoice("Giữ nút nổi", longPress) {
@@ -913,7 +925,7 @@ private fun BubbleBehaviour(refreshTick: Int, power: BubblePower, actions: Boole
                 GroupDivider()
                 Box(Modifier.padding(RowPadding)) {
                     SliderRow(
-                        "Hiện lại nút sau khi bấm", "%.1f s".format(restoreMs / 1000f), restoreMs, BubbleSettings.RESTORE_RANGE,
+                        "Hiện lại nút sau khi gọi CTS", "%.1f s".format(restoreMs / 1000f), restoreMs, BubbleSettings.RESTORE_RANGE,
                         step = 100f,
                         onChange = { restoreMs = it },
                         onDone = { prefs.edit().putInt(BubbleSettings.KEY_RESTORE_MS, restoreMs.roundToInt()).apply() },
@@ -974,8 +986,8 @@ private fun BubbleBehaviour(refreshTick: Int, power: BubblePower, actions: Boole
  * with its icon and what it does.
  */
 @Composable
-private fun ActionChoice(title: String, selected: Int, onSelect: (Int) -> Unit) {
-    Column(Modifier.padding(RowPadding)) {
+private fun ActionChoice(title: String, selected: Int, hint: String? = null, onSelect: (Int) -> Unit) {
+    Column(Modifier.padding(RowPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         HaloSelect(
             label = title,
             options = BubbleSettings.ACTIONS.map { (action, name) ->
@@ -986,19 +998,23 @@ private fun ActionChoice(title: String, selected: Int, onSelect: (Int) -> Unit) 
                         BubbleSettings.ACTION_CTS -> "Khoanh hoặc chạm vào thứ trên màn hình để tìm"
                         BubbleSettings.ACTION_TEXT -> "Gõ hoặc dán một câu, AI dịch sang tiếng Trung, Việt hoặc Anh"
                         BubbleSettings.ACTION_GEMINI -> "Mở bảng Gemini (Ask Gemini, có nút Live) như khi giữ nút nguồn"
+                        BubbleSettings.ACTION_NONE -> "Bỏ qua thao tác này"
                         else -> "Mở trang cài đặt này"
                     },
                     icon = when (action) {
                         BubbleSettings.ACTION_CTS -> R.drawable.ic_action_cts
                         BubbleSettings.ACTION_TEXT -> R.drawable.ic_action_text
                         BubbleSettings.ACTION_GEMINI -> R.drawable.ic_provider_gemini
+                        BubbleSettings.ACTION_NONE -> R.drawable.ic_halo_close
                         else -> R.drawable.ic_action_settings
                     },
+                    iconTinted = action == BubbleSettings.ACTION_NONE,
                 )
             },
             selected = selected,
             onSelect = onSelect,
         )
+        if (hint != null) Hint(hint)
     }
 }
 
@@ -1028,16 +1044,6 @@ private fun GeminiReadiness(status: GeminiStatus) {
         }
         Hint("Bảng hiện ra là trợ lý đang chọn trong Google app: nếu thấy Google Assistant cũ, mở app Gemini và chuyển sang Gemini.")
     }
-}
-
-/** Compact tonal action inside a row (36 dp). */
-@Composable
-internal fun SmallTonalButton(text: String, onClick: () -> Unit) {
-    FilledTonalButton(
-        onClick = onClick,
-        modifier = Modifier.heightIn(min = 36.dp),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
-    ) { Text(text, style = MaterialTheme.typography.labelLarge, fontSize = 14.sp) }
 }
 
 /** The keep-alive tip: what to do when the phone's background cleanup keeps killing the button. */

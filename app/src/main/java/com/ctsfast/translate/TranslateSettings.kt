@@ -16,11 +16,17 @@ data class TranslateSettings(val provider: ProviderConfig) {
         private const val KEY_CUSTOM_HEADERS = "custom_headers"
         private const val KEY_CUSTOM_BODY = "custom_body"
         private const val KEY_CUSTOM_PATH = "custom_path"
-        private const val KEY_TEXT_CONTEXT = "text_context"
-        /** The situation picked as an index in the first order (1.29 and 1.30), read once and moved to [KEY_TEXT_SITUATION]. */
-        private const val KEY_TEXT_CONTEXT_CHOICE = "text_context_choice"
-        /** The situation picked: an index of [TextTranslate.CONTEXTS] as they are ordered now. */
-        private const val KEY_TEXT_SITUATION = "text_situation"
+        /** The user's contexts ([TranslateContexts]), a JSON array of strings. */
+        private const val KEY_CONTEXTS = "text_contexts"
+        /** The context picked in the sheet, as written; none when empty or no longer in the list. */
+        private const val KEY_CONTEXT_PICKED = "text_context_picked"
+        /**
+         * Before 1.36 the sheet offered set situations and "Tuỳ chọn", the user's own words
+         * ([OLD_CUSTOM]). Those words become the first context; the rest is dropped.
+         */
+        private const val OLD_CUSTOM = "text_context"
+        private const val OLD_SITUATION = "text_situation"
+        private const val OLD_SITUATION_FIRST = "text_context_choice"
         private const val KEY_TEXT_TARGET = "text_target"
 
         /**
@@ -71,26 +77,40 @@ data class TranslateSettings(val provider: ProviderConfig) {
         fun setCustomBody(context: Context, value: String) = prefs(context).edit().putString(KEY_CUSTOM_BODY, value).apply()
         fun setCustomPath(context: Context, value: String) = prefs(context).edit().putString(KEY_CUSTOM_PATH, value).apply()
 
-        /** "Dịch câu": the user's note about the situation ([TextTranslate.prompt]), kept between uses. */
-        fun textContext(context: Context): String = prefs(context).getString(KEY_TEXT_CONTEXT, "").orEmpty()
-        fun setTextContext(context: Context, value: String) = prefs(context).edit().putString(KEY_TEXT_CONTEXT, value).apply()
-        /** "Dịch câu": which situation is picked, an index of [TextTranslate.CONTEXTS] (the first unless changed). */
-        fun textContextChoice(context: Context): Int {
+        /** "Dịch câu": the user's contexts, in the order they were added. */
+        fun contexts(context: Context): List<String> {
             val p = prefs(context)
-            val choice = if (p.contains(KEY_TEXT_SITUATION)) {
-                p.getInt(KEY_TEXT_SITUATION, 0)
-            } else {
-                // Saved before Douyin came second (Taobao, Chat, Douyin, Tuỳ chọn): the same situation in today's order.
-                when (val old = p.getInt(KEY_TEXT_CONTEXT_CHOICE, 0)) {
-                    1 -> 2
-                    2 -> 1
-                    else -> old
-                }
+            if (!p.contains(KEY_CONTEXTS)) {
+                // First time since 1.36: the words typed for "Tuỳ chọn", if any, are kept as a context,
+                // and stay picked if "Tuỳ chọn" was.
+                val old = TranslateContexts.clean(p.getString(OLD_CUSTOM, null).orEmpty())
+                val list = TranslateContexts.add(emptyList(), old)
+                val wasCustom = p.getInt(OLD_SITUATION, -1) == 3 || (!p.contains(OLD_SITUATION) && p.getInt(OLD_SITUATION_FIRST, -1) == 3)
+                p.edit()
+                    .putString(KEY_CONTEXTS, TranslateContexts.toJson(list))
+                    .putString(KEY_CONTEXT_PICKED, if (wasCustom && list.isNotEmpty()) list[0] else "")
+                    .remove(OLD_CUSTOM).remove(OLD_SITUATION).remove(OLD_SITUATION_FIRST)
+                    .apply()
+                return list
             }
-            return choice.coerceIn(0, TextTranslate.CONTEXTS.lastIndex)
+            return TranslateContexts.fromJson(p.getString(KEY_CONTEXTS, null))
         }
-        fun setTextContextChoice(context: Context, value: Int) =
-            prefs(context).edit().putInt(KEY_TEXT_SITUATION, value).remove(KEY_TEXT_CONTEXT_CHOICE).apply()
+
+        /** Keeps [list]; the context picked goes when it is no longer in it. */
+        fun setContexts(context: Context, list: List<String>) {
+            val p = prefs(context)
+            p.edit().putString(KEY_CONTEXTS, TranslateContexts.toJson(list)).apply {
+                if (p.getString(KEY_CONTEXT_PICKED, "").orEmpty() !in list) putString(KEY_CONTEXT_PICKED, "")
+            }.apply()
+        }
+
+        /** The context picked in the sheet, or "" for none. */
+        fun pickedContext(context: Context): String {
+            val picked = prefs(context).getString(KEY_CONTEXT_PICKED, "").orEmpty()
+            return if (picked in contexts(context)) picked else ""
+        }
+
+        fun setPickedContext(context: Context, value: String) = prefs(context).edit().putString(KEY_CONTEXT_PICKED, value).apply()
         /** "Dịch câu": the language chosen to translate into (one of [TextTranslate.TARGETS]). */
         fun textTarget(context: Context): Language = TextTranslate.targetByCode(prefs(context).getString(KEY_TEXT_TARGET, null))
         fun setTextTarget(context: Context, code: String) = prefs(context).edit().putString(KEY_TEXT_TARGET, code).apply()

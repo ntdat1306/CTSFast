@@ -474,13 +474,40 @@ class FloatingButtonService : Service() {
 
     // ---- Trigger --------------------------------------------------------------------------------
 
-    /** Tap and long press: each does the action chosen for it in Settings. */
+    /** Tap, double tap and long press: each does the action chosen for it in Settings. */
     private fun onTap() = perform(settings.tapAction)
 
     private fun onLongPress() = perform(settings.longPress)
 
+    /** A tap waiting to see whether a second one makes it a double tap. */
+    private var tapPending = false
+    private val pendingTap = Runnable {
+        tapPending = false
+        onTap()
+    }
+
+    /**
+     * A tap ended. With no double tap set it acts at once; otherwise the first waits for a second
+     * within the double-tap time, which makes it a double tap instead.
+     */
+    private fun onTapUp() {
+        if (settings.doubleTap == BubbleSettings.ACTION_NONE) {
+            onTap()
+            return
+        }
+        if (tapPending) {
+            handler.removeCallbacks(pendingTap)
+            tapPending = false
+            perform(settings.doubleTap)
+        } else {
+            tapPending = true
+            handler.postDelayed(pendingTap, ViewConfiguration.getDoubleTapTimeout().toLong())
+        }
+    }
+
     private fun perform(action: Int) {
         when (action) {
+            BubbleSettings.ACTION_NONE -> Unit
             BubbleSettings.ACTION_CTS -> openCts()
             BubbleSettings.ACTION_GEMINI -> openGemini()
             BubbleSettings.ACTION_TEXT -> com.ctsfast.translate.TextTranslate.start(this)
@@ -633,7 +660,9 @@ class FloatingButtonService : Service() {
         private var interruptedSettle: Settle? = null
         private val longPress = Runnable {
             longPressed = true
-            view?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            if (settings.longPress != BubbleSettings.ACTION_NONE) {
+                view?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            }
             onLongPress()
         }
 
@@ -685,7 +714,7 @@ class FloatingButtonService : Service() {
                             settleAndSave(vx, vy)
                         }
                         !longPressed -> {
-                            onTap()
+                            onTapUp()
                             v.performClick()
                         }
                     }

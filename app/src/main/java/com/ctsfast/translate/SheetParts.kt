@@ -24,11 +24,10 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.ctsfast.settings.GlassStyle
+import com.ctsfast.settings.SheetStyle
 
 /**
  * Whether the phone's animations are turned off (Trợ năng > "Xoá hiệu ứng động", or the animator
@@ -43,54 +42,14 @@ internal fun motionOff(): Boolean {
 }
 
 /**
- * The edge of a piece of glass catching the light: bright at the top left, gone in the middle,
- * faint again at the bottom right, as light from above crosses a thick pane.
+ * A field of the sheet in [shape]: a [fill] and no outline, as the settings' cards; an [edge]
+ * [rim] wide only when given (the accent of a field being typed in).
  */
-internal fun glassRim(style: GlassStyle): Brush =
-    // Without the glass, rims are one even hairline.
-    if (style.rimLight == style.rimShade) {
-        SolidColor(style.rimLight)
-    } else {
-        Brush.linearGradient(
-            0f to style.rimLight,
-            0.42f to style.rimLight.copy(alpha = 0f),
-            0.7f to style.rimShade.copy(alpha = 0f),
-            1f to style.rimShade,
-        )
-    }
+internal fun Modifier.sheetField(style: SheetStyle, shape: Shape, fill: Color = style.fill, rim: Dp = 1.dp, edge: Brush? = null): Modifier =
+    clip(shape).background(fill).then(if (edge != null) Modifier.border(rim, edge, shape) else Modifier)
 
-/**
- * Clear glass in [shape]: a [fill] over whatever is behind, its rim [rim] wide, lit ([glassRim])
- * unless another [edge] is given (one colour, e.g. the accent of a field being typed in).
- */
-internal fun Modifier.glass(style: GlassStyle, shape: Shape, fill: Color = style.fill, rim: Dp = 1.dp, edge: Brush? = null): Modifier =
-    clip(shape).background(fill).border(rim, edge ?: glassRim(style), shape)
-
-/**
- * A button of glass tinted with the accent, as iOS's prominent glass buttons: one colour a little
- * see-through ([GlassStyle.button]), the light caught in a sheen across its top and thrown back
- * faintly at its bottom, and its rim lit at the top left and the bottom right. Without the glass
- * (no [GlassStyle.sheen]), a plain solid button.
- */
-internal fun Modifier.glassButton(style: GlassStyle, shape: Shape): Modifier {
-    val plain = clip(shape).background(style.button)
-    if (style.sheen.alpha == 0f) return plain
-    return plain
-        .drawBehind {
-            drawRect(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.34f), 0.5f to Color.Transparent))
-            drawRect(Brush.verticalGradient(0.62f to Color.Transparent, 1f to Color.White.copy(alpha = 0.14f)))
-        }
-        .border(
-            1.dp,
-            Brush.linearGradient(
-                0f to Color.White.copy(alpha = 0.75f),
-                0.45f to Color.White.copy(alpha = 0.08f),
-                0.65f to Color.White.copy(alpha = 0.08f),
-                1f to Color.White.copy(alpha = 0.4f),
-            ),
-            shape,
-        )
-}
+/** The "Dịch" button: solid, in the accent. */
+internal fun Modifier.sheetButton(style: SheetStyle, shape: Shape): Modifier = clip(shape).background(style.button)
 
 /**
  * Where the translation will be, while it is being made: two lines of a light sweeping across.

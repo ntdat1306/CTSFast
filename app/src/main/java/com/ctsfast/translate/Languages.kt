@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package com.ctsfast.translate
+
+/** A language to translate into: its own name for the UI, its English name for the prompt. */
+data class Language(val code: String, val label: String, val promptName: String)
+
+/**
+ * Every language "Dịch câu" can translate into: its code, its name in Vietnamese, the name told
+ * to the AI and its flag (🌐 for a language of no one country). The order here does not matter:
+ * [TextTranslate.TARGETS] puts the usual three first and sorts the rest.
+ */
+internal object Languages {
+    class Entry(val language: Language, val flag: String)
+
+    private fun l(code: String, label: String, promptName: String, flag: String) = Entry(Language(code, label, promptName), flag)
+
+    val ALL = listOf(
+        l("zh", "Tiếng Trung", "Simplified Chinese", "🇨🇳"),
+        l("vi", "Tiếng Việt", "Vietnamese", "🇻🇳"),
+        l("en", "Tiếng Anh", "English", "🇬🇧"),
+        l("zh-TW", "Tiếng Trung phồn thể", "Traditional Chinese", "🇹🇼"),
+        l("yue", "Tiếng Quảng Đông", "Cantonese, written in Traditional Chinese characters", "🇭🇰"),
+        l("ja", "Tiếng Nhật", "Japanese", "🇯🇵"),
+        l("ko", "Tiếng Hàn", "Korean", "🇰🇷"),
+        l("th", "Tiếng Thái", "Thai", "🇹🇭"),
+        l("lo", "Tiếng Lào", "Lao", "🇱🇦"),
+        l("km", "Tiếng Khmer", "Khmer", "🇰🇭"),
+        l("my", "Tiếng Miến Điện", "Burmese", "🇲🇲"),
+        l("id", "Tiếng Indonesia", "Indonesian", "🇮🇩"),
+        l("ms", "Tiếng Mã Lai", "Malay", "🇲🇾"),
+        l("tl", "Tiếng Philippines", "Filipino (Tagalog)", "🇵🇭"),
+        l("fr", "Tiếng Pháp", "French", "🇫🇷"),
+        l("de", "Tiếng Đức", "German", "🇩🇪"),
+        l("es", "Tiếng Tây Ban Nha", "Spanish", "🇪🇸"),
+        l("pt", "Tiếng Bồ Đào Nha", "European Portuguese", "🇵🇹"),
+        l("pt-BR", "Tiếng Bồ Đào Nha (Brazil)", "Brazilian Portuguese", "🇧🇷"),
+        l("it", "Tiếng Ý", "Italian", "🇮🇹"),
+        l("ru", "Tiếng Nga", "Russian", "🇷🇺"),
+        l("uk", "Tiếng Ukraina", "Ukrainian", "🇺🇦"),
+        l("pl", "Tiếng Ba Lan", "Polish", "🇵🇱"),
+        l("nl", "Tiếng Hà Lan", "Dutch", "🇳🇱"),
+        l("sv", "Tiếng Thuỵ Điển", "Swedish", "🇸🇪"),
+        l("no", "Tiếng Na Uy", "Norwegian (Bokmål)", "🇳🇴"),
+        l("da", "Tiếng Đan Mạch", "Danish", "🇩🇰"),
+        l("fi", "Tiếng Phần Lan", "Finnish", "🇫🇮"),
+        l("is", "Tiếng Iceland", "Icelandic", "🇮🇸"),
+        l("cs", "Tiếng Séc", "Czech", "🇨🇿"),
+        l("sk", "Tiếng Slovakia", "Slovak", "🇸🇰"),
+        l("hu", "Tiếng Hungary", "Hungarian", "🇭🇺"),
+        l("ro", "Tiếng Romania", "Romanian", "🇷🇴"),
+        l("bg", "Tiếng Bulgaria", "Bulgarian", "🇧🇬"),
+        l("el", "Tiếng Hy Lạp", "Greek", "🇬🇷"),
+        l("tr", "Tiếng Thổ Nhĩ Kỳ", "Turkish", "🇹🇷"),
+        l("hr", "Tiếng Croatia", "Croatian", "🇭🇷"),
+        l("sr", "Tiếng Serbia", "Serbian", "🇷🇸"),
+        l("sl", "Tiếng Slovenia", "Slovenian", "🇸🇮"),
+        l("bs", "Tiếng Bosnia", "Bosnian", "🇧🇦"),
+        l("mk", "Tiếng Macedonia", "Macedonian", "🇲🇰"),
+        l("sq", "Tiếng Albania", "Albanian", "🇦🇱"),
+        l("lt", "Tiếng Litva", "Lithuanian", "🇱🇹"),
+        l("lv", "Tiếng Latvia", "Latvian", "🇱🇻"),
+        l("et", "Tiếng Estonia", "Estonian", "🇪🇪"),
+        l("be", "Tiếng Belarus", "Belarusian", "🇧🇾"),
+        l("ka", "Tiếng Gruzia", "Georgian", "🇬🇪"),
+        l("hy", "Tiếng Armenia", "Armenian", "🇦🇲"),
+        l("az", "Tiếng Azerbaijan", "Azerbaijani", "🇦🇿"),
+        l("kk", "Tiếng Kazakh", "Kazakh", "🇰🇿"),
+        l("uz", "Tiếng Uzbek", "Uzbek", "🇺🇿"),
+        l("ky", "Tiếng Kyrgyz", "Kyrgyz", "🇰🇬"),
+        l("mn", "Tiếng Mông Cổ", "Mongolian", "🇲🇳"),
+        l("ar", "Tiếng Ả Rập", "Arabic", "🇸🇦"),
+        l("he", "Tiếng Do Thái", "Hebrew", "🇮🇱"),
+        l("fa", "Tiếng Ba Tư", "Persian", "🇮🇷"),
+        l("ur", "Tiếng Urdu", "Urdu", "🇵🇰"),
+        l("hi", "Tiếng Hindi", "Hindi", "🇮🇳"),
+        l("bn", "Tiếng Bengal", "Bengali", "🇧🇩"),
+        l("ta", "Tiếng Tamil", "Tamil", "🇮🇳"),
+        l("te", "Tiếng Telugu", "Telugu", "🇮🇳"),
+        l("mr", "Tiếng Marathi", "Marathi", "🇮🇳"),
+        l("gu", "Tiếng Gujarat", "Gujarati", "🇮🇳"),
+        l("pa", "Tiếng Punjab", "Punjabi", "🇮🇳"),
+        l("kn", "Tiếng Kannada", "Kannada", "🇮🇳"),
+        l("ml", "Tiếng Malayalam", "Malayalam", "🇮🇳"),
+        l("ne", "Tiếng Nepal", "Nepali", "🇳🇵"),
+        l("si", "Tiếng Sinhala", "Sinhala", "🇱🇰"),
+        l("sw", "Tiếng Swahili", "Swahili", "🇰🇪"),
+        l("am", "Tiếng Amhara", "Amharic", "🇪🇹"),
+        l("ha", "Tiếng Hausa", "Hausa", "🇳🇬"),
+        l("yo", "Tiếng Yoruba", "Yoruba", "🇳🇬"),
+        l("zu", "Tiếng Zulu", "Zulu", "🇿🇦"),
+        l("af", "Tiếng Afrikaans", "Afrikaans", "🇿🇦"),
+        l("ga", "Tiếng Ireland", "Irish", "🇮🇪"),
+        l("cy", "Tiếng Wales", "Welsh", "🌐"),
+        l("ca", "Tiếng Catalan", "Catalan", "🌐"),
+        l("eu", "Tiếng Basque", "Basque", "🌐"),
+        l("gl", "Tiếng Galicia", "Galician", "🌐"),
+        l("la", "Tiếng Latinh", "Latin", "🌐"),
+        l("eo", "Tiếng Esperanto", "Esperanto", "🌐"),
+    )
+}

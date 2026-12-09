@@ -11,20 +11,25 @@ import android.widget.Toast
  * Vietnamese, send Chinese; paste the answer, read Vietnamese).
  */
 object TextTranslate {
-    val VIETNAMESE = Language("vi", "Tiếng Việt", "Vietnamese")
-    val CHINESE = Language("zh", "Tiếng Trung", "Simplified Chinese")
-    val ENGLISH = Language("en", "Tiếng Anh", "English")
+    private fun known(code: String) = Languages.ALL.first { it.language.code == code }.language
+    val CHINESE = known("zh")
+    val VIETNAMESE = known("vi")
+    val ENGLISH = known("en")
 
-    /** The languages to translate into, in the order the sheet offers them; the first is the default. */
-    val TARGETS = listOf(CHINESE, VIETNAMESE, ENGLISH)
-
-    /** The flag shown with a language in the picker. */
-    fun flag(language: Language): String = when (language.code) {
-        "zh" -> "🇨🇳"
-        "vi" -> "🇻🇳"
-        "en" -> "🇬🇧"
-        else -> "🌐"
+    /**
+     * The languages to translate into, in the order the sheet offers them: the usual three, then
+     * every other one by its Vietnamese name. The first is the default.
+     */
+    val TARGETS: List<Language> = run {
+        val first = listOf(CHINESE, VIETNAMESE, ENGLISH)
+        val collator = java.text.Collator.getInstance(java.util.Locale("vi"))
+        first + Languages.ALL.map { it.language }.filter { it !in first }.sortedWith { a, b -> collator.compare(a.label, b.label) }
     }
+
+    private val FLAGS = Languages.ALL.associate { it.language.code to it.flag }
+
+    /** The flag shown with a language. */
+    fun flag(language: Language): String = FLAGS[language.code] ?: "🌐"
 
     fun targetByCode(code: String?): Language = TARGETS.firstOrNull { it.code == code } ?: TARGETS[0]
 
@@ -63,32 +68,6 @@ object TextTranslate {
 
     /** What is sent before the reply format: [prompt] for [context], then [SLANG_RULES]. */
     fun instructions(context: String): String = prompt(context) + "\n\n" + SLANG_RULES
-
-    /**
-     * The situations to pick from in "Dịch câu", as the picker names them, the first by default.
-     * The last ([CONTEXT_CUSTOM]) is the user's own words, typed in.
-     */
-    val CONTEXTS = listOf(
-        "Tìm sản phẩm trên Taobao",
-        "Tìm video trên Douyin",
-        "Chat với nhà bán hàng",
-        "Tuỳ chọn",
-    )
-    val CONTEXT_CUSTOM = CONTEXTS.lastIndex
-
-    /** What is told to the AI for each of [CONTEXTS]: a whole sentence says the situation best. */
-    private val CONTEXT_NOTES = listOf(
-        "Tôi đang cần tìm sản phẩm trên Taobao",
-        "Tôi đang tìm kiếm video trên Douyin",
-        "Tôi đang chat với nhà bán hàng",
-    )
-
-    /** The note sent for the situation picked: its sentence, or what the user typed ([custom]) for [CONTEXT_CUSTOM]. */
-    fun contextNote(choice: Int, custom: String): String =
-        if (choice == CONTEXT_CUSTOM) custom else CONTEXT_NOTES.getOrElse(choice) { "" }
-
-    /** The longest note about the situation that is sent. */
-    const val CONTEXT_MAX = TranslateEngine.NOTE_MAX
 
     /**
      * [text], in whatever language it is, translated into [target], with [context] as the user's

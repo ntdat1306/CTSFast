@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.ctsfast.translate
 
-import org.json.JSONArray
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
@@ -11,9 +10,7 @@ import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-
-/** A language to translate into: its own name for the UI, its English name for the prompt. */
-data class Language(val code: String, val label: String, val promptName: String)
+import org.json.JSONArray
 
 /** Why a translation failed, with a message for the user (Vietnamese) and the provider's own words. */
 class TranslateException(val kind: Kind, val code: Int = 0, val detail: String? = null) : Exception(detail) {

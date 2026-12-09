@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -44,8 +45,8 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Typography
@@ -59,7 +60,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -72,41 +72,40 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ctsfast.R
 import com.ctsfast.settings.Appearance
-import com.ctsfast.settings.GlassStyle
 import com.ctsfast.settings.Halo
 import com.ctsfast.settings.HaloSelect
 import com.ctsfast.settings.HaloTheme
 import com.ctsfast.settings.SelectOption
 import com.ctsfast.settings.SettingsActivity
 import com.ctsfast.settings.SettingsPage
-import com.ctsfast.settings.glassStyle
+import com.ctsfast.settings.SheetStyle
 import com.ctsfast.settings.providerIcon
+import com.ctsfast.settings.sheetStyle
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.function.Consumer
-import kotlin.math.roundToInt
 
 /**
  * The "Dịch câu" sheet ([TextTranslate]), over the app in use, so a sentence is translated and
- * copied without leaving that app. Its window is the sheet: a pane of liquid glass floating above
- * the bottom of the screen, the app behind blurred through it (Android 12+, where the phone
- * blurs). Back, a swipe down or a touch beside it closes it; what was typed is kept for next time.
+ * copied without leaving that app. Its window is the sheet, a plain pane at
+ * the bottom of the screen over the app.
+ * Back, a swipe down or a touch beside it closes it; what was typed is kept for next time.
  */
 class TextTranslateActivity : ComponentActivity() {
     /** Text handed over by another app (selected there, then "Dịch câu"): translated at once. A new one each time. */
     private var given by mutableStateOf<Pair<Int, String>?>(null)
     private var givenCount = 0
 
-    /** The glass: the window's background, which the phone blurs the screen behind. */
+    /** The window's background: the sheet's pane. */
     private val pane = GradientDrawable()
-    private var blurListener: Consumer<Boolean>? = null
 
     /** How far the sheet is pulled down by a finger. */
     private var pulled = 0f
@@ -117,17 +116,17 @@ class TextTranslateActivity : ComponentActivity() {
         overridePendingTransition(R.anim.sheet_in, 0)
         if (savedInstanceState == null) take(intent)
         setContent {
-            HaloTheme(glass = true) {
+            HaloTheme(sheet = true) {
                 TextTranslateSheet(given, bottom = bottomRoom(), onClose = ::finish, onPull = ::pull, onLetGo = ::letGo)
             }
         }
-        // After the content: the window's frame (its decor) exists by then, which the blur needs.
+        // After the content: the window's frame (its decor) exists by then.
         setUpWindow()
     }
 
     /**
      * A bottom sheet as Android's own: the screen's full width, against its bottom edge, behind
-     * the navigation bar, its top corners round. The blur behind a window rounds all four of its
+     * the navigation bar, its top corners round. The window's background rounds all four of its
      * corners alike, so the window reaches below the screen by its corners' radius: the bottom
      * ones are off the screen.
      */
@@ -146,24 +145,13 @@ class TextTranslateActivity : ComponentActivity() {
         }
         pane.cornerRadius = corner.toFloat()
         window.setBackgroundDrawable(pane)
-        paintPane(blurred = false)
-        // The glass turned off on the "Giao diện" page: a plain, solid sheet, nothing blurred.
-        Appearance.ensureLoaded(this)
-        if (Appearance.glass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            window.setBackgroundBlurRadius((BLUR_DP * density).roundToInt())
-            // Told now and whenever it changes (battery saver, the phone's settings): clear glass
-            // where the screen behind is blurred, frosted nearly solid where it is not.
-            val listener = Consumer<Boolean> { paintPane(blurred = it) }
-            windowManager.addCrossWindowBlurEnabledListener(listener)
-            blurListener = listener
-        }
+        paintPane()
     }
 
-    private fun paintPane(blurred: Boolean) {
+    private fun paintPane() {
         Appearance.ensureLoaded(this)
         val systemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-        val style = glassStyle(Appearance.palette, Appearance.isDark(systemDark), Appearance.glass)
-        pane.setColor((if (blurred) style.tint else style.solid).toArgb())
+        pane.setColor(sheetStyle(Appearance.palette, Appearance.isDark(systemDark)).pane.toArgb())
     }
 
     /**
@@ -212,11 +200,6 @@ class TextTranslateActivity : ComponentActivity() {
         overridePendingTransition(0, R.anim.sheet_out)
     }
 
-    override fun onDestroy() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) blurListener?.let { windowManager.removeCrossWindowBlurEnabledListener(it) }
-        super.onDestroy()
-    }
-
     private fun take(intent: Intent?) {
         val text = intent?.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()?.trim().orEmpty()
         if (text.isNotEmpty()) given = ++givenCount to text.take(MAX_GIVEN)
@@ -227,8 +210,6 @@ class TextTranslateActivity : ComponentActivity() {
         const val MAX_GIVEN = 4000
         /** The sheet's top corners, as Material 3's bottom sheets. */
         const val CORNER_DP = 28f
-        /** How much the screen behind is blurred. */
-        const val BLUR_DP = 28
         /** A swipe down this fast (px/s) closes the sheet, however short. */
         const val FLING = 1500f
     }
@@ -248,7 +229,7 @@ private fun TextTranslateSheet(
 ) {
     val context = LocalContext.current
     val c = Halo.colors
-    val glass = glassStyle(Appearance.palette, Halo.dark, Appearance.glass)
+    val sheet = sheetStyle(Appearance.palette, Halo.dark)
     val scope = rememberCoroutineScope()
     val engine = remember { TranslateEngine() }
     var text by remember { mutableStateOf(TextTranslate.lastText) }
@@ -257,14 +238,14 @@ private fun TextTranslateSheet(
     var busy by remember { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
     var target by remember { mutableStateOf(TranslateSettings.textTarget(context)) }
-    var about by remember { mutableStateOf(TranslateSettings.textContext(context)) }
-    var situation by remember { mutableStateOf(TranslateSettings.textContextChoice(context)) }
+    val contexts = remember { TranslateSettings.contexts(context) }
+    var picked by remember { mutableStateOf(TranslateSettings.pickedContext(context)) }
     val focus = LocalFocusManager.current
     val settings = remember { TranslateSettings.load(context) }
     val ready = TranslateSettings.configured(settings.provider)
 
-    fun openSettings() {
-        runCatching { context.startActivity(SettingsActivity.intent(context, SettingsPage.AI_PROVIDER)) }
+    fun openSettings(page: SettingsPage = SettingsPage.AI_PROVIDER) {
+        runCatching { context.startActivity(SettingsActivity.intent(context, page)) }
         onClose()
     }
 
@@ -278,7 +259,7 @@ private fun TextTranslateSheet(
         copied = false
         scope.launch {
             val out = withContext(Dispatchers.IO) {
-                runCatching { TextTranslate.translate(engine, asked, settings.provider, target, TextTranslate.contextNote(situation, about)) }
+                runCatching { TextTranslate.translate(engine, asked, settings.provider, target, picked) }
             }
             busy = false
             out.onSuccess {
@@ -288,6 +269,25 @@ private fun TextTranslateSheet(
             }.onFailure {
                 error = (it as? TranslateException)?.userMessage ?: "Không dịch được: ${it.message.orEmpty()}"
             }
+        }
+    }
+
+    /** A language picked from the list: what is on the sheet follows it. */
+    fun pickTarget(code: String) {
+        if (code == target.code) return
+        target = TextTranslate.targetByCode(code)
+        TranslateSettings.setTextTarget(context, code)
+        if (result.isNotEmpty()) run()
+    }
+
+    fun paste() {
+        val pasted = clipboardText(context)
+        if (pasted.isEmpty()) {
+            Toast.makeText(context, "Chưa có chữ nào được sao chép", Toast.LENGTH_SHORT).show()
+        } else {
+            text = pasted
+            TextTranslate.lastText = pasted
+            error = null
         }
     }
 
@@ -305,12 +305,8 @@ private fun TextTranslateSheet(
             Modifier
                 .fillMaxWidth()
                 .clip(SheetShape)
-                // The pane's edge catching the light, and a sheen across its top.
-                // Lit along the top, fading down the sides: the sheet's other edges are the screen's.
-                .border(1.2.dp, Brush.verticalGradient(listOf(glass.rimLight, Color.Transparent), endY = with(LocalDensity.current) { 72.dp.toPx() }), SheetShape)
-                .drawBehind {
-                    drawRect(Brush.verticalGradient(listOf(glass.sheen, Color.Transparent), endY = 64.dp.toPx()))
-                }
+                // A hairline along the top, fading down the sides: the sheet's other edges are the screen's.
+                .border(1.2.dp, Brush.verticalGradient(listOf(sheet.rim, Color.Transparent), endY = with(LocalDensity.current) { 72.dp.toPx() }), SheetShape)
                 // A touch on the sheet itself, outside its fields and buttons, puts the keyboard away.
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { focus.clearFocus() }
                 .padding(bottom = bottom)
@@ -343,7 +339,7 @@ private fun TextTranslateSheet(
                         val preset = settings.provider.preset
                         Row(
                             Modifier
-                                .glass(glass, CircleShape)
+                                .sheetField(sheet, CircleShape)
                                 .clickable { openSettings() }
                                 .padding(horizontal = 10.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -371,64 +367,60 @@ private fun TextTranslateSheet(
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .glass(glass, RoundedCornerShape(20.dp), fill = c.dangerSoft)
+                        .sheetField(sheet, RoundedCornerShape(20.dp), fill = c.dangerSoft)
                         .padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text("Chưa nhập API key của AI", style = MaterialTheme.typography.bodyMedium, color = c.danger, modifier = Modifier.weight(1f))
-                    TextButton(onClick = ::openSettings) { Text("Cài đặt", color = c.danger, fontWeight = FontWeight.SemiBold) }
+                    TextButton(onClick = { openSettings() }) { Text("Cài đặt", color = c.danger, fontWeight = FontWeight.SemiBold) }
                 }
             }
-            // The two choices as one group of rows, as iOS lists them: the name, then the value.
-            Column(Modifier.fillMaxWidth().glass(glass, RoundedCornerShape(20.dp))) {
+            // Into which language (the text's own is found by the AI) and the situation: everything
+            // that decides how it is translated, in one card.
+            Column(Modifier.fillMaxWidth().sheetField(sheet, RoundedCornerShape(20.dp))) {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text("Dịch sang", style = MaterialTheme.typography.bodyLarge, color = c.ink, modifier = Modifier.weight(1f))
+                    HaloSelect(
+                        label = "Dịch sang",
+                        options = TextTranslate.TARGETS.map { lang ->
+                            SelectOption(lang.code, lang.label, emoji = TextTranslate.flag(lang), keywords = "${lang.promptName} ${lang.code}")
+                        },
+                        selected = target.code,
+                        sheetTitle = "Dịch sang",
+                        searchHint = "Tìm ngôn ngữ, ví dụ: Nhật, Thái",
+                        trigger = { current, open -> LanguagePill(current?.emoji, current?.label.orEmpty(), open) },
+                    ) { code -> pickTarget(code) }
+                }
+                Box(Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(0.5.dp).background(c.line))
+                // None, the user's own (written on the "Ngữ cảnh Dịch câu" page), and the way there.
                 HaloSelect(
-                    label = "Dịch sang",
-                    options = TextTranslate.TARGETS.map { lang ->
-                        SelectOption(lang.code, lang.label, emoji = TextTranslate.flag(lang))
-                    },
-                    selected = target.code,
-                    sheetTitle = "Dịch sang",
-                    trigger = { current, open -> ChoiceRow("Dịch sang", current?.label.orEmpty(), current?.emoji, open) },
-                ) { code ->
-                    if (code != target.code) {
-                        target = TextTranslate.targetByCode(code)
-                        TranslateSettings.setTextTarget(context, code)
-                        // What is on the sheet follows the choice.
+                    label = "Ngữ cảnh",
+                    options = listOf(SelectOption(NO_CONTEXT, "Không dùng ngữ cảnh")) +
+                        contexts.mapIndexed { i, text -> SelectOption(i, text) } +
+                        SelectOption(EDIT_CONTEXTS, if (contexts.isEmpty()) "Thêm ngữ cảnh…" else "Thêm, sửa ngữ cảnh…", icon = R.drawable.ic_halo_note, iconAccent = true),
+                    selected = contexts.indexOf(picked).takeIf { it >= 0 } ?: NO_CONTEXT,
+                    sheetTitle = "Bạn đang làm gì?",
+                    trigger = { _, open -> ChoiceRow("Ngữ cảnh", picked.ifEmpty { "Không dùng" }, open) },
+                ) { i ->
+                    if (i == EDIT_CONTEXTS) {
+                        openSettings(SettingsPage.CONTEXTS)
+                        return@HaloSelect
+                    }
+                    val chosen = contexts.getOrNull(i).orEmpty()
+                    if (chosen != picked) {
+                        picked = chosen
+                        TranslateSettings.setPickedContext(context, chosen)
+                        // As for the language: what is on the sheet follows it.
                         if (result.isNotEmpty()) run()
                     }
                 }
-                Box(Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(0.5.dp).background(c.line))
-                HaloSelect(
-                    label = "Ngữ cảnh",
-                    // Words only: the situations need no pictures.
-                    options = TextTranslate.CONTEXTS.mapIndexed { i, label -> SelectOption(i, label) },
-                    selected = situation,
-                    sheetTitle = "Bạn đang làm gì?",
-                    trigger = { current, open -> ChoiceRow("Ngữ cảnh", current?.label.orEmpty(), null, open) },
-                ) { i ->
-                    if (i != situation) {
-                        situation = i
-                        TranslateSettings.setTextContextChoice(context, i)
-                        // As for the language; "Tuỳ chọn" waits for the words to be typed.
-                        if (result.isNotEmpty() && i != TextTranslate.CONTEXT_CUSTOM) run()
-                    }
-                }
             }
-            // "Tuỳ chọn": the user's own words about the situation.
-            if (situation == TextTranslate.CONTEXT_CUSTOM) {
-                GlassField(
-                    value = about,
-                    onValueChange = {
-                        about = it.take(TextTranslate.CONTEXT_MAX)
-                        TranslateSettings.setTextContext(context, about)
-                    },
-                    placeholder = "Ví dụ: hỏi về phí vận chuyển",
-                    glass = glass,
-                    lines = 1,
-                    imeAction = ImeAction.Done,
-                )
-            }
-            GlassField(
+            // The text, with what is done to it underneath, in the same card: paste, clear, translate.
+            SheetField(
                 value = text,
                 onValueChange = {
                     text = it
@@ -437,68 +429,82 @@ private fun TextTranslateSheet(
                     TextTranslate.lastText = it
                 },
                 placeholder = "Nhập hoặc dán câu cần dịch",
-                glass = glass,
-                lines = 3,
-            )
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                minLines = 3,
+                maxLines = 6,
+            ) {
                 Row(
-                    Modifier
-                        .height(48.dp)
-                        .glass(glass, CircleShape)
-                        .clickable(role = Role.Button) {
-                            val pasted = clipboardText(context)
-                            if (pasted.isEmpty()) {
-                                Toast.makeText(context, "Chưa có chữ nào được sao chép", Toast.LENGTH_SHORT).show()
-                            } else {
-                                text = pasted
-                                TextTranslate.lastText = pasted
-                                error = null
-                            }
-                        }
-                        .padding(horizontal = 18.dp),
+                    Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Icon(painterResource(R.drawable.ic_halo_paste), contentDescription = null, tint = c.accent, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Dán", style = MaterialTheme.typography.labelLarge, color = c.accent)
+                    TextButton(onClick = ::paste) {
+                        Icon(painterResource(R.drawable.ic_halo_paste), contentDescription = null, tint = c.accent, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Dán", style = MaterialTheme.typography.labelLarge, color = c.accent)
+                    }
+                    if (text.isNotEmpty()) {
+                        TextButton(onClick = {
+                            text = ""
+                            result = ""
+                            error = null
+                            TextTranslate.lastText = ""
+                            TextTranslate.lastResult = ""
+                        }) {
+                            Text("Xoá", style = MaterialTheme.typography.labelLarge, color = c.ink2)
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    TranslateButton(
+                        sheet = sheet,
+                        lit = busy || (ready && text.isNotBlank()),
+                        busy = busy,
+                        enabled = ready && !busy && text.isNotBlank(),
+                        onClick = ::run,
+                    )
                 }
-                TranslateButton(
-                    glass = glass,
-                    lit = busy || (ready && text.isNotBlank()),
-                    busy = busy,
-                    enabled = ready && !busy && text.isNotBlank(),
-                    onClick = ::run,
-                    modifier = Modifier.weight(1f),
-                )
             }
             error?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.danger, modifier = Modifier.padding(horizontal = 4.dp)) }
-            // The translation on glass tinted with the accent; while it is made, a light sweeping its place.
+            // The translation, in a frame of the accent, under the language it is in; while it is
+            // made, a light sweeping its place.
             val card = Modifier
                 .fillMaxWidth()
-                .glass(glass, RoundedCornerShape(20.dp))
-                .background(glass.frame.copy(alpha = 0.06f))
+                .sheetField(sheet, RoundedCornerShape(20.dp))
+                .background(sheet.frame.copy(alpha = 0.06f))
             if (busy) {
-                AiThinking(c.ink.copy(alpha = 0.07f), glass.frame, card.padding(horizontal = 16.dp, vertical = 18.dp))
+                AiThinking(c.ink.copy(alpha = 0.07f), sheet.frame, card.padding(horizontal = 16.dp, vertical = 18.dp))
             } else if (result.isNotEmpty()) {
-                Row(card.padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)) {
-                    // At most 3 lines, like the fields above; a longer one scrolls inside.
+                Column(card.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 8.dp)) {
+                    Text(
+                        "${TextTranslate.flag(target)}  ${target.label}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = c.ink2,
+                    )
+                    // At most a few lines; a longer one scrolls inside.
                     val style = MaterialTheme.typography.bodyLarge
                     val line = with(LocalDensity.current) {
                         (if (style.lineHeight.isSp) style.lineHeight else style.fontSize * 1.5f).toDp()
                     }
-                    SelectionContainer(Modifier.weight(1f).padding(vertical = 8.dp).heightIn(max = line * RESULT_LINES).verticalScroll(rememberScrollState())) {
+                    SelectionContainer(Modifier.padding(top = 6.dp, end = 8.dp).heightIn(max = line * RESULT_LINES).verticalScroll(rememberScrollState())) {
                         Text(result, style = style, color = c.ink)
                     }
-                    IconButton(onClick = {
-                        copy(context, result)
-                        copied = true
-                    }) {
-                        Icon(
-                            painterResource(if (copied) R.drawable.ic_halo_check else R.drawable.ic_halo_copy),
-                            contentDescription = if (copied) "Đã sao chép" else "Sao chép",
-                            tint = if (copied) c.success else c.accent,
-                            modifier = Modifier.size(20.dp),
-                        )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(onClick = {
+                            copy(context, result)
+                            copied = true
+                        }) {
+                            Icon(
+                                painterResource(if (copied) R.drawable.ic_halo_check else R.drawable.ic_halo_copy),
+                                contentDescription = null,
+                                tint = if (copied) c.success else c.accent,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                if (copied) "Đã sao chép" else "Sao chép",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (copied) c.success else c.accent,
+                            )
+                        }
                     }
                 }
             }
@@ -506,12 +512,30 @@ private fun TextTranslateSheet(
     }
 }
 
-/** A row of the choices' group: its name, then the value picked and the up-down arrows of a menu. */
+/** The language picked, as a button: its flag and name in the accent, and an arrow down. */
 @Composable
-private fun ChoiceRow(label: String, value: String, emoji: String?, onClick: () -> Unit) {
+private fun LanguagePill(flag: String?, label: String, onClick: () -> Unit) {
     val c = Halo.colors
-    // The name the left half, the value (flag, words, arrows) the right half: a long value
-    // starts at the middle of the box and is cut with "…".
+    Row(
+        Modifier
+            .clip(CircleShape)
+            .background(c.accentSoft)
+            .clickable(role = Role.DropdownList, onClick = onClick)
+            .heightIn(min = 40.dp)
+            .padding(start = 14.dp, end = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (flag != null) Text(flag, fontSize = 16.sp)
+        Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = c.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Icon(painterResource(R.drawable.ic_halo_chevron), contentDescription = null, tint = c.accent, modifier = Modifier.size(14.dp).rotate(90f))
+    }
+}
+
+/** A row of the choices' card: its name, then the value picked and an arrow down. */
+@Composable
+private fun ChoiceRow(label: String, value: String, onClick: () -> Unit) {
+    val c = Halo.colors
     Row(
         Modifier
             .fillMaxWidth()
@@ -519,85 +543,89 @@ private fun ChoiceRow(label: String, value: String, emoji: String?, onClick: () 
             .clickable(role = Role.DropdownList, onClick = onClick)
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(label, Modifier.weight(1f).padding(end = 8.dp), style = MaterialTheme.typography.bodyLarge, color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
-            if (emoji != null) Text(emoji, fontSize = 16.sp)
-            Text(
-                value,
-                Modifier.weight(1f, fill = false),
-                style = MaterialTheme.typography.bodyLarge,
-                color = c.ink2,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Column {
-            Icon(painterResource(R.drawable.ic_halo_chevron), contentDescription = null, tint = c.ink2, modifier = Modifier.size(12.dp).rotate(-90f))
-                Icon(painterResource(R.drawable.ic_halo_chevron), contentDescription = null, tint = c.ink2, modifier = Modifier.size(12.dp).rotate(90f))
-            }
-        }
+        Text(label, style = MaterialTheme.typography.bodyLarge, color = c.ink)
+        Text(
+            value,
+            Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyLarge,
+            color = c.ink2,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.End,
+        )
+        Icon(painterResource(R.drawable.ic_halo_chevron), contentDescription = null, tint = c.ink2, modifier = Modifier.size(14.dp).rotate(90f))
     }
 }
 
-/** A field of clear glass, its rim taking the accent while it has the keyboard. [lines]: its height, in lines. */
+/**
+ * A field of the sheet, outlined as Material's text fields (the settings' too): a thin outline at
+ * rest, a thicker one in the accent while typing, Material's own widths. Its corners are the
+ * sheet's blocks' (20), as it is one, buttons and all. [minLines] to [maxLines] high. [below]:
+ * buttons inside the same outline, under the text.
+ */
 @Composable
-private fun GlassField(
+private fun SheetField(
     value: String,
     onValueChange: (String) -> Unit,
     placeholder: String,
-    glass: GlassStyle,
-    lines: Int,
+    minLines: Int = 1,
+    maxLines: Int = minLines,
     imeAction: ImeAction = ImeAction.Default,
+    below: (@Composable () -> Unit)? = null,
 ) {
     val c = Halo.colors
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val shape = RoundedCornerShape(20.dp)
     val style = MaterialTheme.typography.bodyLarge.copy(color = c.ink)
-    BasicTextField(
-        value = value,
-        onValueChange = onValueChange,
-        textStyle = style,
-        cursorBrush = SolidColor(c.accent),
-        singleLine = lines == 1,
-        minLines = lines,
-        maxLines = lines,
-        keyboardOptions = KeyboardOptions(autoCorrectEnabled = true, imeAction = imeAction),
-        interactionSource = interaction,
-        modifier = Modifier
+    val shape = RoundedCornerShape(20.dp)
+    Column(
+        Modifier
             .fillMaxWidth()
-            // Typing: the lit rim gives way to an even one in the accent (one over the other looked patchy).
-            .glass(glass, shape, rim = if (focused) 1.5.dp else 1.dp, edge = if (focused) SolidColor(c.accent) else null),
-        decorationBox = { inner ->
-            Box(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-                if (value.isEmpty()) {
-                    Text(placeholder, style = style, color = c.ink2.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            .clip(shape)
+            .border(
+                if (focused) OutlinedTextFieldDefaults.FocusedBorderThickness else OutlinedTextFieldDefaults.UnfocusedBorderThickness,
+                if (focused) MaterialTheme.colorScheme.primary else c.line,
+                shape,
+            ),
+    ) {
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            textStyle = style,
+            cursorBrush = SolidColor(c.accent),
+            singleLine = maxLines == 1,
+            minLines = minLines,
+            maxLines = maxLines,
+            keyboardOptions = KeyboardOptions(autoCorrectEnabled = true, imeAction = imeAction),
+            interactionSource = interaction,
+            modifier = Modifier.fillMaxWidth(),
+            decorationBox = { inner ->
+                Box(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                    if (value.isEmpty()) {
+                        Text(placeholder, style = style, color = c.ink2.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    inner()
                 }
-                inner()
-            }
-        },
-    )
+            },
+        )
+        below?.invoke()
+    }
 }
 
-/**
- * "Dịch": glass tinted with the accent, lit along its top; clear glass, its text grey, when there
- * is nothing to translate.
- */
+/** "Dịch": solid in the accent; a plain field, its text grey, when there is nothing to translate. */
 @Composable
-private fun TranslateButton(glass: GlassStyle, lit: Boolean, busy: Boolean, enabled: Boolean, onClick: () -> Unit, modifier: Modifier) {
+private fun TranslateButton(sheet: SheetStyle, lit: Boolean, busy: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val c = Halo.colors
-    val content = if (lit) glass.onButton else c.ink2
+    val content = if (lit) sheet.onButton else c.ink2
     Row(
-        modifier
-            .height(48.dp)
-            .then(
-                if (lit) {
-                    Modifier.glassButton(glass, CircleShape)
-                } else {
-                    Modifier.glass(glass, CircleShape)
-                },
-            )
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        Modifier
+            .height(44.dp)
+            .widthIn(min = 112.dp)
+            .then(if (lit) Modifier.sheetButton(sheet, CircleShape) else Modifier.sheetField(sheet, CircleShape))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
@@ -611,8 +639,12 @@ private fun TranslateButton(glass: GlassStyle, lit: Boolean, busy: Boolean, enab
     }
 }
 
+/** In the list of contexts: none, and the way to the page where they are written. */
+private const val NO_CONTEXT = -1
+private const val EDIT_CONTEXTS = -2
+
 /** The most lines of the translation shown at once. */
-private const val RESULT_LINES = 3
+private const val RESULT_LINES = 6
 
 /**
  * The sheet's type scale, as Material 3 and iOS set it: text typed and read 16 in the regular

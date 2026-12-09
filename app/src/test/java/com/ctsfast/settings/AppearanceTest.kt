@@ -36,32 +36,12 @@ class AppearanceTest {
     fun theDictionarySheetReadsInEveryPalette() {
         for (dark in listOf(false, true)) {
             for (palette in Appearance.PALETTES) {
-                val g = glassColors(palette, dark)
-                val glow = glassStyle(palette, dark)
+                val g = sheetColors(palette, dark)
+                val s = sheetStyle(palette, dark)
                 val name = "${palette.id} dark=$dark"
-                assertTrue("$name ink", contrast(g.ink, g.surface) >= 7f)
-                assertTrue("$name hints", contrast(g.ink2, g.surface) >= 4.5f)
-                // The button's text on the button, glass or plain, over the sheet.
-                for (on in listOf(true, false)) {
-                    val s = glassStyle(palette, dark, on)
-                    assertTrue("$name button on=$on", contrast(s.onButton, s.button.compositeOver(g.surface)) >= 4.5f)
-                }
-            }
-        }
-    }
-
-    @Test
-    fun theGlassReadsOverAnyApp() {
-        // The worst the app behind can be, blurred: all black or all white.
-        for (behind in listOf(Color.Black, Color.White)) {
-            for (dark in listOf(false, true)) {
-                for (palette in Appearance.PALETTES) {
-                    val ink = glassColors(palette, dark)
-                    val pane = glassStyle(palette, dark).tint.compositeOver(behind)
-                    val name = "${palette.id} dark=$dark over $behind"
-                    assertTrue("$name ink", contrast(ink.ink, pane) >= 4.5f)
-                    assertTrue("$name hints", contrast(ink.ink2, pane) >= 3f)
-                }
+                assertTrue("$name ink", contrast(g.ink, s.pane) >= 7f)
+                assertTrue("$name hints", contrast(g.ink2, s.pane) >= 4.5f)
+                assertTrue("$name button", contrast(s.onButton, s.button) >= 4.5f)
             }
         }
     }

@@ -4,6 +4,7 @@ package com.ctsfast.settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,7 +19,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -26,7 +26,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -34,7 +33,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,11 +47,10 @@ import com.ctsfast.BuildConfig
 import com.ctsfast.R
 import com.ctsfast.update.Releases
 import com.ctsfast.update.Updater
-import kotlinx.coroutines.launch
 import java.util.Locale
 
 /** The update sheet is open: from the banner or from the version line. */
-private var sheetOpen by mutableStateOf(false)
+internal var sheetOpen by mutableStateOf(false)
 
 /**
  * Top of the home page: checks for a newer release each time it is opened (never in the background), and
@@ -67,7 +64,7 @@ internal fun UpdateBanner() {
     LaunchedEffect(Unit) {
         if (!checked) {
             checked = true
-            Updater.checkOnOpen(context)
+            Updater.startCheckOnOpen(context)
         }
     }
     val release = Updater.available
@@ -110,36 +107,19 @@ internal fun UpdateBanner() {
     if (sheetOpen) UpdateSheet(onClose = { sheetOpen = false })
 }
 
-/** Foot of the home page: the version, and a check for updates that says how it went. */
+/**
+ * Foot of the home page: the version, nothing more. Checking for updates is on the "Thông tin
+ * phiên bản" page, and a newer version shows at the top ([UpdateBanner]).
+ */
 @Composable
 internal fun VersionLine() {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val c = Halo.colors
-    val state = Updater.state
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text("CTS Fast · phiên bản ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall, color = c.ink2)
-        when (state) {
-            is Updater.State.Checking -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 40.dp)) {
-                CircularProgressIndicator(Modifier.size(14.dp), color = c.ink2, strokeWidth = 2.dp)
-                Text("  Đang kiểm tra…", style = MaterialTheme.typography.labelMedium, color = c.ink2)
-            }
-            is Updater.State.UpToDate -> TextButton(onClick = { scope.launch { Updater.check(context) } }) {
-                Text("Đã là bản mới nhất · Kiểm tra lại", style = MaterialTheme.typography.labelMedium, color = c.success)
-            }
-            is Updater.State.Failed -> TextButton(onClick = {
-                if (state.release != null) sheetOpen = true else scope.launch { Updater.check(context) }
-            }) {
-                Text(if (state.release != null) "Cập nhật chưa xong · Xem" else "Không kiểm tra được · Thử lại", style = MaterialTheme.typography.labelMedium, color = c.danger)
-            }
-            is Updater.State.Idle -> TextButton(onClick = { scope.launch { Updater.check(context) } }) {
-                Text("Kiểm tra cập nhật", style = MaterialTheme.typography.labelMedium, color = c.accent)
-            }
-            else -> TextButton(onClick = { sheetOpen = true }) {
-                Text("Có bản mới ${Updater.available?.version.orEmpty()} · Xem", style = MaterialTheme.typography.labelMedium, color = c.accent, fontWeight = FontWeight.SemiBold)
-            }
-        }
-    }
+    Text(
+        "CTS Fast · phiên bản ${BuildConfig.VERSION_NAME}",
+        style = MaterialTheme.typography.bodySmall,
+        color = Halo.colors.ink2,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+    )
 }
 
 /**
@@ -148,9 +128,8 @@ internal fun VersionLine() {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun UpdateSheet(onClose: () -> Unit) {
+internal fun UpdateSheet(onClose: () -> Unit) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val c = Halo.colors
     val state = Updater.state
     val release = Updater.available
@@ -219,7 +198,7 @@ private fun UpdateSheet(onClose: () -> Unit) {
                 else -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     (state as? Updater.State.Failed)?.let { Text(it.message, style = MaterialTheme.typography.bodyMedium, color = c.danger) }
                     WideButton(if (state is Updater.State.Failed) "Thử lại" else "Tải và cài đặt") {
-                        scope.launch { Updater.download(context, release) }
+                        Updater.startDownload(context, release)
                     }
                 }
             }
@@ -235,7 +214,7 @@ private fun UpdateSheet(onClose: () -> Unit) {
 }
 
 @Composable
-private fun WideButton(text: String, onClick: () -> Unit) {
+internal fun WideButton(text: String, onClick: () -> Unit) {
     val c = Halo.colors
     Button(
         onClick = onClick,
@@ -251,15 +230,21 @@ private fun ReleaseNotes(release: Releases.Release, modifier: Modifier) {
     val c = Halo.colors
     val lines = remember(release.notes) { Releases.lines(release.notes) }
     if (lines.isEmpty()) return
-    Column(
+    Box(
         modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(c.surface2)
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
+    ) { NoteLines(lines) }
+}
+
+/** Release notes' lines: headings, bullets and text. */
+@Composable
+internal fun NoteLines(lines: List<Releases.Line>) {
+    val c = Halo.colors
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         lines.forEach { line ->
             when (line) {
                 is Releases.Line.Heading -> Text(

@@ -31,15 +31,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.ctsfast.R
 import com.ctsfast.translate.TextTranslate
-import com.ctsfast.translate.glass
-import com.ctsfast.translate.glassButton
-import com.ctsfast.translate.glassRim
+import com.ctsfast.translate.sheetButton
+import com.ctsfast.translate.sheetField
 
 internal fun LazyListScope.appearancePage() {
     item { ModeSection() }
     item { PaletteSection() }
     item { TextSection() }
-    item { GlassSection() }
     item { SheetPreviewSection() }
 }
 
@@ -131,32 +129,18 @@ private fun TextSection() {
     }
 }
 
-/** The glass of the "Dịch câu" sheet, on or off. The settings themselves stay plain either way. */
-@Composable
-private fun GlassSection() {
-    val context = LocalContext.current
-    Section("Hiệu ứng kính") {
-        SwitchRow(
-            "Hiệu ứng kính",
-            "Bảng Dịch câu trong như kính, thấy mờ app phía sau (Android 12 trở lên). Trang cài đặt luôn giữ nguyên.",
-            checked = Appearance.glass,
-            onChange = { Appearance.setGlass(context, it) },
-        )
-    }
-}
-
 /**
- * The "Dịch câu" sheet in small, in the colours picked: a pane of glass over a backdrop of colour
- * (standing in for the app it floats over); a tap on "Mở thử" opens the real one.
+ * The "Dịch câu" sheet in small, in the colours picked, over a backdrop of colour (standing in for
+ * the app it opens over); a tap on "Mở thử" opens the real one.
  */
 @Composable
 private fun SheetPreviewSection() {
     val context = LocalContext.current
     val dark = Halo.dark
     val palette = Appearance.palette
-    val ink = glassColors(palette, dark)
-    val glass = glassStyle(palette, dark, Appearance.glass)
-    Section("Bảng Dịch câu", subtitle = if (Appearance.glass) "Xem trước, với hiệu ứng kính" else "Xem trước, không có hiệu ứng kính") {
+    val ink = sheetColors(palette, dark)
+    val sheet = sheetStyle(palette, dark)
+    Section("Bảng Dịch câu", subtitle = "Xem trước") {
         Box(
             Modifier
                 .fillMaxWidth()
@@ -169,9 +153,8 @@ private fun SheetPreviewSection() {
                 Modifier
                     .fillMaxWidth()
                     .clip(shape)
-                    .background(glass.tint)
-                    .then(if (glass.sheen.alpha > 0f) Modifier.background(Brush.verticalGradient(0f to glass.sheen, 0.4f to Color.Transparent)) else Modifier)
-                    .border(1.2.dp, glassRim(glass), shape)
+                    .background(sheet.pane)
+                    .border(1.2.dp, sheet.rim, shape)
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -179,7 +162,7 @@ private fun SheetPreviewSection() {
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .glass(glass, RoundedCornerShape(16.dp))
+                        .sheetField(sheet, RoundedCornerShape(16.dp))
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                 ) {
                     Text("Shop ơi, bao giờ giao hàng?", style = MaterialTheme.typography.bodyMedium, color = ink.ink)
@@ -187,11 +170,11 @@ private fun SheetPreviewSection() {
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .glassButton(glass, CircleShape)
+                        .sheetButton(sheet, CircleShape)
                         .padding(vertical = 10.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("Dịch", style = MaterialTheme.typography.labelLarge, color = glass.onButton)
+                    Text("Dịch", style = MaterialTheme.typography.labelLarge, color = sheet.onButton)
                 }
             }
         }

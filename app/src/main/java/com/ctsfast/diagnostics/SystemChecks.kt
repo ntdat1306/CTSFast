@@ -2,10 +2,8 @@
 package com.ctsfast.diagnostics
 
 import android.Manifest
-import android.app.ActivityManager
 import android.app.AppOpsManager
 import android.content.ActivityNotFoundException
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -16,7 +14,6 @@ import android.os.PowerManager
 import android.os.Process
 import android.provider.Settings
 import android.util.Log
-import com.ctsfast.entry.TriggerAccessibilityService
 import com.ctsfast.trigger.TAG
 
 const val GOOGLE_PACKAGE = "com.google.android.googlequicksearchbox"
@@ -45,8 +42,6 @@ class GoogleAppStatus(
     /** FLAG_STOPPED: force-stopped or never launched since install. */
     val stopped: Boolean,
     val ignoringBatteryOptimizations: Boolean?,
-    /** null when the system hides other apps' processes (the normal case for third-party apps). */
-    val running: Boolean?,
 )
 
 /**
@@ -126,7 +121,7 @@ object SystemChecks {
         val info = try {
             pm.getPackageInfo(GOOGLE_PACKAGE, 0)
         } catch (_: PackageManager.NameNotFoundException) {
-            return GoogleAppStatus(false, false, null, 0, 0, false, null, null)
+            return GoogleAppStatus(false, false, null, 0, 0, false, null)
         }
         val ai = info.applicationInfo
         return GoogleAppStatus(
@@ -137,34 +132,12 @@ object SystemChecks {
             lastUpdateTime = info.lastUpdateTime,
             stopped = ((ai?.flags ?: 0) and ApplicationInfo.FLAG_STOPPED) != 0,
             ignoringBatteryOptimizations = ignoringBatteryOptimizations(context, GOOGLE_PACKAGE),
-            running = isRunning(context, GOOGLE_PACKAGE),
         )
     }
 
     fun ignoringBatteryOptimizations(context: Context, pkg: String): Boolean? = runCatching {
         context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(pkg)
     }.getOrNull()
-
-    /**
-     * Since Android 5.1 `getRunningAppProcesses` only returns the caller's own processes, so a
-     * definite "not running" is only possible if the list visibly contains other apps.
-     */
-    private fun isRunning(context: Context, pkg: String): Boolean? {
-        val procs = runCatching {
-            context.getSystemService(ActivityManager::class.java).runningAppProcesses
-        }.getOrNull() ?: return null
-        if (procs.any { p -> p.pkgList?.contains(pkg) == true || p.processName.startsWith(pkg) }) return true
-        val seesOthers = procs.any { it.uid != Process.myUid() }
-        return if (seesOthers) false else null
-    }
-
-    fun accessibilityServiceEnabled(context: Context): Boolean {
-        val enabled = Settings.Secure.getString(
-            context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-        ).orEmpty()
-        val me = ComponentName(context, TriggerAccessibilityService::class.java)
-        return enabled.split(':').any { ComponentName.unflattenFromString(it) == me }
-    }
 
     /** Usage access (PACKAGE_USAGE_STATS), granted by the user in Settings; lets the button see CTS close. */
     fun usageAccessGranted(context: Context): Boolean {
@@ -182,17 +155,43 @@ object SystemChecks {
         }
     }
 
-    /** Most likely reason for a failed trigger, phrased for a short Toast. */
-    fun failureHint(context: Context): String {
-        // Only what the hint needs: one package lookup, no process list / power manager queries.
+    /** The Google app's version name, or null if it is not installed. */
+    fun googleVersion(context: Context): String? = try {
+        context.packageManager.getPackageInfo(GOOGLE_PACKAGE, 0).versionName
+    } catch (_: PackageManager.NameNotFoundException) {
+        null
+    }
+
+    /** What stops CTS from opening now, with what fixes it; none when all is in place. */
+    enum class Problem(val message: String) {
+        NO_GOOGLE("Chưa cài Google app"),
+        GOOGLE_OFF("Google app đang bị tắt"),
+        NOT_ASSISTANT("Chưa đặt Google làm trợ lý số mặc định"),
+    }
+
+    /** The first [Problem] found now, or null. Only what it needs: one package lookup and the assistant setting. */
+    fun problem(context: Context): Problem? {
         val google = try {
             context.packageManager.getApplicationInfo(GOOGLE_PACKAGE, 0)
         } catch (_: PackageManager.NameNotFoundException) {
-            return "Chưa cài Google app"
+            return Problem.NO_GOOGLE
         }
-        if (!google.enabled) return "Google app đang bị tắt"
-        if (assistant(context).isGoogle == false) return "Chưa đặt Google làm trợ lý số mặc định"
-        return "Kiểm tra trợ lý mặc định là Google và cập nhật Google app"
+        if (!google.enabled) return Problem.GOOGLE_OFF
+        if (assistant(context).isGoogle == false) return Problem.NOT_ASSISTANT
+        return null
+    }
+
+    /** Most likely reason for a failed trigger, phrased for a short Toast. */
+    fun failureHint(context: Context): String =
+        problem(context)?.message ?: "Kiểm tra trợ lý mặc định là Google và cập nhật Google app"
+
+    /** Opens what fixes [problem]: Play for the Google app, its page to turn it on, the default apps. */
+    fun fix(context: Context, problem: Problem?) = when (problem) {
+        Problem.NO_GOOGLE -> openPlayStore(context, GOOGLE_PACKAGE)
+        Problem.GOOGLE_OFF -> openAppDetails(context, GOOGLE_PACKAGE)
+        Problem.NOT_ASSISTANT -> openDefaultAppsSettings(context)
+        // Nothing wrong now: an update of the Google app is what usually helps.
+        null -> openPlayStore(context, GOOGLE_PACKAGE)
     }
 
     // ---- Intents -------------------------------------------------------------------------------
@@ -210,10 +209,6 @@ object SystemChecks {
             Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", pkg, null)),
             Intent(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS),
         )
-    }
-
-    fun openAccessibilitySettings(context: Context) {
-        context.startFirst(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
     }
 
     /** The app's page on Play (the Play app, else a browser), to install [pkg]. */
@@ -238,13 +233,6 @@ object SystemChecks {
             Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.parse("package:${context.packageName}")),
             Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS),
             Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
-        )
-    }
-
-    fun openBatteryOptimizationSettings(context: Context) {
-        context.startFirst(
-            Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
-            Intent(Settings.ACTION_SETTINGS),
         )
     }
 

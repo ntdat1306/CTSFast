@@ -3,7 +3,10 @@ package com.ctsfast.translate
 
 import org.json.JSONArray
 import org.json.JSONObject
+import com.ctsfast.settings.SelectOption
+import com.ctsfast.settings.matches
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -12,12 +15,26 @@ class TextTranslateTest {
 
     @Test
     fun theLanguagesToTranslateIntoAreChineseVietnameseAndEnglish() {
-        assertEquals(listOf("zh", "vi", "en"), TextTranslate.TARGETS.map { it.code })
+        assertEquals(listOf("zh", "vi", "en"), TextTranslate.TARGETS.take(3).map { it.code })
+        // Many more after them, each once, every one with a name and a flag.
+        assertTrue(TextTranslate.TARGETS.size >= 70)
+        assertEquals(TextTranslate.TARGETS.size, TextTranslate.TARGETS.map { it.code }.toSet().size)
+        assertTrue(TextTranslate.TARGETS.all { it.label.isNotBlank() && it.promptName.isNotBlank() && TextTranslate.flag(it).isNotBlank() })
         assertEquals(TextTranslate.ENGLISH, TextTranslate.targetByCode("en"))
         assertEquals(TextTranslate.VIETNAMESE, TextTranslate.targetByCode("vi"))
         // Nothing chosen yet, or a code that is no longer offered: the first one.
         assertEquals(TextTranslate.CHINESE, TextTranslate.targetByCode(null))
-        assertEquals(TextTranslate.CHINESE, TextTranslate.targetByCode("fr"))
+        assertEquals(TextTranslate.CHINESE, TextTranslate.targetByCode("xx"))
+    }
+
+    @Test
+    fun aLanguageIsFoundWithOrWithoutAccentsAndInEnglish() {
+        val de = com.ctsfast.settings.SelectOption("de", "Tiếng Đức", keywords = "German de")
+        assertTrue(com.ctsfast.settings.matches(de, "duc"))
+        assertTrue(com.ctsfast.settings.matches(de, "Đức"))
+        assertTrue(com.ctsfast.settings.matches(de, "germ"))
+        assertTrue(com.ctsfast.settings.matches(de, ""))
+        assertTrue(!com.ctsfast.settings.matches(de, "phap"))
     }
 
     @Test
@@ -80,18 +97,25 @@ class TextTranslateTest {
     }
 
     @Test
-    fun eachSituationPickedIsToldToTheAiAsAWholeSentence() {
-        assertEquals(listOf("Tìm sản phẩm trên Taobao", "Tìm video trên Douyin", "Chat với nhà bán hàng", "Tuỳ chọn"), TextTranslate.CONTEXTS)
-        assertEquals("Tôi đang cần tìm sản phẩm trên Taobao", TextTranslate.contextNote(0, "ignored"))
-        assertEquals("Tôi đang tìm kiếm video trên Douyin", TextTranslate.contextNote(1, "ignored"))
-        assertEquals("Tôi đang chat với nhà bán hàng", TextTranslate.contextNote(2, "ignored"))
-        // "Tuỳ chọn": what the user typed, as it is.
-        assertEquals("Hỏi về phí ship", TextTranslate.contextNote(TextTranslate.CONTEXT_CUSTOM, "Hỏi về phí ship"))
-        assertEquals("", TextTranslate.contextNote(TextTranslate.CONTEXT_CUSTOM, ""))
+    fun theUsersContextsAreKeptTidyOnceEachAndAtMostTwenty() {
+        var list = TranslateContexts.add(emptyList(), "  Tôi đang chat\n với nhà bán hàng  ")
+        assertEquals(listOf("Tôi đang chat với nhà bán hàng"), list)
+        // Empty, or already there: nothing added.
+        assertEquals(list, TranslateContexts.add(list, "   "))
+        assertEquals(list, TranslateContexts.add(list, "Tôi đang chat với nhà bán hàng"))
+        list = TranslateContexts.add(list, "Tìm video trên Douyin")
+        assertEquals(listOf("Tôi đang chat với nhà bán hàng", "Hỏi về phí ship"), TranslateContexts.edit(list, 1, "Hỏi về phí ship"))
+        // Changed to another one's words, or to nothing: unchanged.
+        assertEquals(list, TranslateContexts.edit(list, 1, "Tôi đang chat với nhà bán hàng"))
+        assertEquals(list, TranslateContexts.edit(list, 1, ""))
+        val full = (1..TranslateContexts.MAX).fold(emptyList<String>()) { l, i -> TranslateContexts.add(l, "Ngữ cảnh $i") }
+        assertEquals(TranslateContexts.MAX, TranslateContexts.add(full, "Một cái nữa").size)
+        assertEquals(list, TranslateContexts.fromJson(TranslateContexts.toJson(list)))
+        assertEquals(emptyList<String>(), TranslateContexts.fromJson("not json"))
     }
 
     @Test
-    fun theSituationPickedReachesTheRequest() {
+    fun theContextPickedReachesTheRequest() {
         val systems = ArrayList<String>()
         val engine = TranslateEngine(pause = {}) { request ->
             systems += JSONObject(request.body).getJSONArray("messages").getJSONObject(0).getString("content")
@@ -99,14 +123,10 @@ class TextTranslateTest {
                 "choices", JSONArray().put(JSONObject().put("message", JSONObject().put("content", "[\"还有货吗\"]"))),
             ).toString()
         }
-        for (choice in TextTranslate.CONTEXTS.indices) {
-            val note = TextTranslate.contextNote(choice, "Đang hỏi về\nphí vận chuyển")
-            TextTranslate.translate(engine, "Còn hàng không", deepseek, TextTranslate.CHINESE, context = note)
-        }
-        assertTrue(systems[0].contains("Note: <<Tôi đang cần tìm sản phẩm trên Taobao>>"))
-        assertTrue(systems[1].contains("Note: <<Tôi đang tìm kiếm video trên Douyin>>"))
-        assertTrue(systems[2].contains("Note: <<Tôi đang chat với nhà bán hàng>>"))
-        // The user's own words, a line break and all, as one line.
-        assertTrue(systems[3].contains("Note: <<Đang hỏi về phí vận chuyển>>"))
+        TextTranslate.translate(engine, "Còn hàng không", deepseek, TextTranslate.CHINESE, context = "Tôi đang chat với nhà bán hàng")
+        TextTranslate.translate(engine, "Còn hàng không", deepseek, TextTranslate.CHINESE, context = "")
+        assertTrue(systems[0].contains("Note: <<Tôi đang chat với nhà bán hàng>>"))
+        // None picked: no note at all.
+        assertTrue(!systems[1].contains("Note:"))
     }
 }

@@ -14,9 +14,9 @@ Cơ chế gọi CTS lấy từ [MiCTS](https://github.com/parallelcc/MiCTS) (GPL
 | Package | Nội dung |
 |---|---|
 | `trigger/` | `CtsTrigger`: resolve và cache binder, proxy, `Method`; chọn overload `showSessionFromSession` lúc chạy. Ngoài ra có `TriggerConfig` (SharedPreferences) và `TriggerSource` |
-| `entry/` | `TriggerActivity` (LAUNCHER, `Theme.NoDisplay`), `CtsTileService`, `TriggerAccessibilityService`, `TriggerRunner` (luồng chung, đo đạc, rung, toast) |
+| `entry/` | `TriggerActivity` (LAUNCHER, `Theme.NoDisplay`), `CtsTileService`, `bubble/` (nút nổi), `TriggerRunner` (luồng chung, đo đạc, rung, toast) |
 | `settings/` | `SettingsActivity` và `SettingsScreen` viết bằng Compose. Chỉ dùng cho cài đặt, không nằm trên đường trigger |
-| `diagnostics/` | `ProcessClock` (mốc thời gian, cold/warm), `TriggerHistory` (20 lần gần nhất), `SystemChecks` (trợ lý mặc định, Google app, pin, trợ năng) |
+| `diagnostics/` | `ProcessClock` (mốc thời gian, cold/warm), `TriggerHistory` (20 lần gần nhất), `SystemChecks` (trợ lý mặc định, Google app, pin) |
 
 Đây là các package nằm trong một module `:app`, không phải Gradle module riêng. Lúc chạy kết quả giống hệt (R8 gộp tất cả vào một dex), còn build thì đơn giản hơn.
 
@@ -24,7 +24,7 @@ Cơ chế gọi CTS lấy từ [MiCTS](https://github.com/parallelcc/MiCTS) (GPL
 
 - Code miễn hidden-API cho đúng interface `IVoiceInteractionManagerService` (`HiddenApiBypass.addHiddenApiExemptions`), rồi liệt kê mọi method tên `showSessionFromSession` bằng reflection thường. Nếu cách này không ra kết quả, code chuyển sang `HiddenApiBypass.getDeclaredMethods`. Trên emulator, cách này đo được nhanh hơn việc dùng thẳng `HiddenApiBypass.getDeclaredMethods`. Code ưu tiên overload có 4 tham số trên API 34+ và 3 tham số dưới API 34, rồi chọn overload có kiểu khớp nhất với `(IBinder, Bundle, int, String)`. Tham số được điền theo kiểu: token `null`, `Bundle` args, `int` đầu tiên là flags, `String` đầu tiên là attribution tag. Nếu ROM thêm tham số khác, các tham số đó nhận giá trị mặc định.
 - Chữ ký tìm được và tất cả ứng viên được ghi vào log `CTSFast` một lần, ngay khi resolve.
-- Bundle gồm `invocation_time_ms = SystemClock.elapsedRealtime()` và `omni.entry_point`: 1 khi mở app hoặc test, 2 khi gọi từ tile, 3 khi gọi từ trợ năng.
+- Bundle gồm `invocation_time_ms = SystemClock.elapsedRealtime()` và `omni.entry_point`: 1 khi mở app hoặc test, 2 khi gọi từ tile, 3 khi gọi từ nút nổi.
 - Nếu hàm trả `false` hoặc ném exception, trigger được tính là thất bại. App hiện Toast kèm gợi ý và không crash. Nếu gặp `DeadObjectException`, app bỏ cache và thử lại một lần.
 
 ### Tối ưu tốc độ
@@ -35,7 +35,7 @@ Cơ chế gọi CTS lấy từ [MiCTS](https://github.com/parallelcc/MiCTS) (GPL
 - Đã gỡ toàn bộ `androidx.startup.InitializationProvider` (`tools:node="remove"`). `ProfileInstaller` được gọi thủ công khi mở Settings.
 - Có kèm baseline profile (`app/src/main/baseline-prof.txt`) cho các class trên đường trigger.
 - `CtsTileService.onStartListening` resolve sẵn cache, vì SystemUI bind tile khi panel mở, tức là trước lúc bạn bấm.
-- `TriggerAccessibilityService` resolve cache trong `onServiceConnected`. Process luôn sống khi service được bật. Khi bấm nút hoặc phím tắt trợ năng, CTS được gọi thẳng từ service mà không mở activity nào.
+- Nút nổi giữ process luôn sống trong lúc bật. Khi chạm nút, CTS được gọi thẳng từ service của nút mà không mở activity nào.
 
 ## Build
 
@@ -70,22 +70,20 @@ App cài qua ADB không có profile cài sẵn như app tải từ Play. Vì v�
    - Pin: chọn *Không hạn chế* (tắt tối ưu pin).
    - Bật *Tự khởi động* (Auto-start).
    - Cho phép *Chạy nền* (Background activity).
-3. **App này** (nếu dùng đường trợ năng): làm tương tự ở *Chi tiết app này* (tắt tối ưu pin, bật tự khởi động), rồi mở đa nhiệm và kéo xuống trên thẻ CTS Fast để **khoá** app, tránh bị dọn khi xoá đa nhiệm.
-4. **Dịch vụ trợ năng:** Cài đặt → Trợ năng → *CTS Fast* → bật. Sau đó gán *nút trợ năng* hoặc *phím tắt trợ năng* (giữ hai phím âm lượng).
-   - Nếu Android báo "Cài đặt bị hạn chế" (Restricted setting): vào Chi tiết app → menu ⋮ → *Cho phép cài đặt bị hạn chế*, rồi bật lại.
-5. **Tile:** kéo Quick Settings → chỉnh sửa → thêm tile *Circle to Search*. Giữ tile để mở Settings. Nếu tile mở CTS lúc panel còn đang thu lại, hãy tăng *Delay của tile* (mặc định 300 ms, chỉnh được từ 0 đến 800 ms).
-6. **Gán vào cử chỉ, phím tắt hoặc quả cầu nổi:** dùng tính năng "mở app" của OriginOS (cử chỉ, phím tắt, quả cầu nổi/Smart sidebar) hoặc app bên thứ ba, chọn *CTS Fast*. Khi đó CTS chụp đúng màn hình đang mở.
+3. **App này** (giữ nút nổi sống): làm tương tự ở *Chi tiết app này* (tắt tối ưu pin, bật tự khởi động), rồi mở đa nhiệm và kéo xuống trên thẻ CTS Fast để **khoá** app, tránh bị dọn khi xoá đa nhiệm.
+4. **Tile:** kéo Quick Settings → chỉnh sửa → thêm tile *Circle to Search*. Giữ tile để mở Settings. Nếu tile mở CTS lúc panel còn đang thu lại, hãy tăng *Chờ khi gọi từ ô Circle to Search* (trang *Khi gọi CTS*) (mặc định 300 ms, chỉnh được từ 0 đến 800 ms).
+5. **Gán vào cử chỉ, phím tắt hoặc quả cầu nổi:** dùng tính năng "mở app" của OriginOS (cử chỉ, phím tắt, quả cầu nổi/Smart sidebar) hoặc app bên thứ ba, chọn *CTS Fast*. Khi đó CTS chụp đúng màn hình đang mở.
    > Lưu ý: nếu bấm icon ở màn hình chính, CTS sẽ chụp **launcher**.
 
 Các đường trigger, xếp từ nhanh đến chậm:
 
-1. **Nút nổi** (không cần trợ năng) hoặc nút/phím tắt trợ năng: process luôn sống, không mở activity.
+1. **Nút nổi**: process luôn sống, không mở activity.
 2. Mở app bằng cử chỉ hoặc phím tắt. Thanh cạnh bên của OriginOS mở app chậm từ lần thứ hai; đây là hành vi của OriginOS, không phải của app.
 3. Tile: phải chờ panel thu lại.
 
 ### Nút nổi (khuyên dùng nếu có app ngân hàng)
 
-Nhiều app ngân hàng Việt Nam từ chối chạy khi có dịch vụ trợ năng ngoài CH Play đang bật. Nút nổi cho tốc độ tương đương trợ năng mà không cần bật trợ năng.
+Nhiều app ngân hàng Việt Nam từ chối chạy khi có dịch vụ trợ năng ngoài CH Play đang bật. App không dùng trợ năng (đã bỏ từ 1.36); nút nổi gọi CTS nhanh mà không cần nó.
 
 - **Bật:** công tắc ở thẻ *Nút nổi* trên trang chính Settings (hoặc nút *Bật* trong checklist, hoặc công tắc trên đầu trang *Bong bóng*). Lần đầu app sẽ mở trang cấp quyền *Hiển thị trên ứng dụng khác* và hỏi quyền thông báo.
 - **Dạng nút** (Settings → *Bong bóng* → *Dạng nút*, trước đây tên là *Kiểu*; có ô xem trước ở đầu trang):
@@ -148,7 +146,7 @@ Nhiều app ngân hàng Việt Nam từ chối chạy khi có dịch vụ trợ 
 
 ## Đo độ trễ
 
-### Phía app (log `CTSFast` và mục "Lịch sử trigger")
+### Phía app (log `CTSFast` và mục "Lịch sử gọi CTS")
 
 Mỗi lần trigger, app ghi một dòng log:
 
@@ -157,14 +155,14 @@ CTSFast: source=APP cold=true procStart=… procStartRequested=… appOnCreate=�
          t0=… t1=… t2=… t1-t0=12ms (delay=0 resolve=9) t2-t1=6ms ok=true sig=showSessionFromSession(IBinder,Bundle,int,String)
 ```
 
-- `t0`: lúc entry point bắt đầu chạy (`Activity.onCreate`, callback của tile/trợ năng, hoặc nút Test).
+- `t0`: lúc entry point bắt đầu chạy (`Activity.onCreate`, callback của tile/nút nổi, hoặc nút Test).
 - `proc->t0` / `requested->t0` (chỉ có khi cold start): thời gian từ lúc process được fork (hoặc được yêu cầu khởi động, API 33+) đến `t0`. Đây là chi phí cold start của chính app.
 - `t1 − t0`: thời gian từ `t0` đến ngay trước khi gọi binder. Gồm đọc cấu hình, `delay` cấu hình và `resolve` (chỉ ở lần đầu trong process).
 - `t2 − t1`: thời gian gọi binder vào system_server.
 - Mỗi lần resolve (một lần cho mỗi process) có thêm một dòng `resolved showSessionFromSession(...) via ... (getService=… asInterface=… methodLookup=…)`. Dòng này liệt kê mọi chữ ký có trên ROM và chi tiết thời gian của từng bước resolve.
-- `cold`: process được tạo ra cho chính lần trigger này. Ngược lại là `warm` (process đã sống trước đó, ví dụ vì service trợ năng hoặc tile).
+- `cold`: process được tạo ra cho chính lần trigger này. Ngược lại là `warm` (process đã sống trước đó, ví dụ vì nút nổi hoặc tile).
 
-Settings → *Lịch sử trigger* hiển thị 20 lần gần nhất với nguồn, cold/warm, `t1−t0`, `t2−t1` và trạng thái thành công/thất bại.
+Settings → *Lịch sử gọi CTS* hiển thị 20 lần gần nhất với nguồn, cold/warm, `t1−t0`, `t2−t1` và trạng thái thành công/thất bại.
 
 `t2` chỉ là lúc system_server nhận lệnh. **Thời gian Google dựng giao diện CTS diễn ra sau mốc này** và phải đo bằng logcat.
 
@@ -184,7 +182,7 @@ Với `-v monotonic`, cột thời gian của logcat (tính bằng giây) dùng 
 - **Google đang warm:** vừa dùng Google xong rồi trigger.
 - **Google bị đóng băng:** xoá đa nhiệm hoặc để máy nghỉ vài phút rồi trigger.
 
-Mục *Kiểm tra Google* trong Settings cho biết Google có bị force-stop không, có được bỏ qua tối ưu pin không, và Google có đang chạy hay không. Từ Android 5.1, app bên thứ ba không xem được tiến trình của app khác, nên mục "đang chạy" thường hiện *không xác định*.
+Trang *Trợ lý & Google app* trong Settings cho biết phiên bản Google app, Google có bị buộc dừng (force-stop) không và có bị tối ưu pin không, kèm nút mở đúng chỗ để sửa.
 
 Nếu muốn đo cold start của app một cách sạch:
 
@@ -219,16 +217,15 @@ Kiểm thử trên emulator Android 17 (API 37, image Play Store, Google app 17.
 | Mở app, cold start | 32–97 ms (gồm chờ resolve 25–84 ms) | 2–39 ms | `proc->t0` khoảng 30–80 ms |
 | Mở app, warm | ~0–13 ms | 1–14 ms | |
 | Tile | 301 ms (= delay 300) | 4 ms | process đã warm nhờ `onStartListening` |
-| Nút trợ năng | 0 ms | 1 ms | không mở activity nào |
 | Nút nổi (ẩn khỏi ảnh chụp) | 19–25 ms (gồm ~2 khung hình chờ ẩn) | 3–14 ms | nhanh đều ở mọi lần bấm, không mở activity |
 | Thất bại (không có VIS) | — | 1 ms | `ok=false`, có Toast, không crash |
 
 Số liệu emulator dao động nhiều, chỉ dùng để so sánh tương đối.
 
 - Vài lần gọi đầu, ngay sau khi emulator khởi động, Google log `Omni invocation failed: not enabled`. Ở lần gọi đầu tiên đó (Google cold), từ `t2` đến khi Google log `Trying to handover invocation into Omni` mất khoảng 3 giây, nghĩa là phần chậm nằm ở phía Google.
-- Các lần gọi sau đó (nút trợ năng), Google đã mở activity omnient/Lens (`…omnient.host.invocation.lensient.VisProcessSplitEntrypoint`). Lỗi `not enabled` vì vậy có thể chỉ là tạm thời, trong lúc Google đồng bộ cấu hình sau khi vừa khởi động hoặc vừa cập nhật.
+- Các lần gọi sau đó (lúc đó bằng nút trợ năng, nay đã bỏ), Google đã mở activity omnient/Lens (`…omnient.host.invocation.lensient.VisProcessSplitEntrypoint`). Lỗi `not enabled` vì vậy có thể chỉ là tạm thời, trong lúc Google đồng bộ cấu hình sau khi vừa khởi động hoặc vừa cập nhật.
 
-**Chưa kiểm thử trên vivo X200 Pro mini/OriginOS:** hành vi kill/freeze của OriginOS, phím tắt trợ năng bằng phím âm lượng, độ rung, và việc OriginOS có cho đọc `Settings.Secure` hay không.
+**Chưa kiểm thử trên vivo X200 Pro mini/OriginOS:** hành vi kill/freeze của OriginOS, độ rung, và việc OriginOS có cho đọc `Settings.Secure` hay không.
 
 ## Settings
 
@@ -241,8 +238,7 @@ Trang chính, từ trên xuống: thẻ *Nút nổi* (quả cầu đúng màu đ
 | **Bong bóng** | Công tắc bật/tắt trên đầu trang; xem trước; dạng nút (bong bóng / thanh mép); mẫu bong bóng hoặc mẫu thanh mép (Kiểu 1–4); màu, màu chuyển, hiệu ứng kính, quầng sáng; kích thước, vị trí so với mép, độ đậm khi nghỉ, vị trí dọc, đặt lại vị trí; hành vi (quyền hiển thị nếu chưa cấp, ẩn khỏi ảnh chụp, hiện lại khi CTS đóng hoặc sau thời gian cố định, kéo xuống X để tắt, tự bật sau khi khởi động, thêm ô vào Trung tâm điều khiển, giữ nút nổi mở cài đặt hay bảng Gemini kèm kiểm tra Gemini đã sẵn sàng); mẹo giữ nút sống trên OriginOS |
 | **Trợ lý & Google app** | Trợ lý mặc định, tình trạng Google app, các nút mở cài đặt tương ứng |
 | **Khi gọi CTS** | Rung, delay khi mở app, delay của tile |
-| **Trợ năng & chạy nền** | Dịch vụ trợ năng (không bắt buộc), tối ưu pin |
-| **Lịch sử trigger** | 20 lần gọi gần nhất |
+| **Lịch sử gọi CTS** | 20 lần gọi gần nhất |
 | **Hướng dẫn** | Các cách gọi CTS, cách mở Settings, cách đo độ trễ |
 | **Nâng cao** | Attribution tag, flags, khôi phục mặc định |
 
@@ -250,11 +246,11 @@ Giữ nút nổi (khi chưa đổi thành Gemini) hoặc chạm vào thông báo
 
 Các tuỳ chọn:
 
-- Delay khi mở app (mặc định 0 ms) và delay của tile (mặc định 300 ms), mỗi delay chỉnh được từ 0 đến 800 ms.
+- Thời gian chờ khi gọi bằng app hoặc cử chỉ (mặc định 0 ms) và khi gọi bằng ô (mặc định 300 ms), mỗi delay chỉnh được từ 0 đến 800 ms.
 - Rung nhẹ khi thành công (`EFFECT_CLICK`), **mặc định tắt**.
 - Attribution tag (mặc định `hyperOS_home`, để trống nghĩa là `null`) và flags (mặc định 7).
 - Nút *Thử mở CTS* (trước đây là *Test trigger*).
-- Các cách mở Settings: giữ icon → *Cài đặt* (app shortcut), giữ tile, hoặc nút cài đặt trong trang dịch vụ trợ năng.
+- Các cách mở Settings: giữ icon → *Cài đặt* (app shortcut), giữ tile, hoặc chạm thông báo của nút nổi.
 
 ## Giấy phép
 

@@ -375,7 +375,7 @@ internal fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** A text field in the Settings' colours. */
+/** A text field of the settings: Material's outlined field, as every one in the app. */
 @Composable
 private fun HaloField(
     label: String,
@@ -390,6 +390,7 @@ private fun HaloField(
 ) {
     val c = Halo.colors
     OutlinedTextField(
+        colors = haloFieldColors(),
         value = value,
         onValueChange = onChange,
         label = { Text(label) },
@@ -408,16 +409,6 @@ private fun HaloField(
             fontSize = if (mono) 13.sp else MaterialTheme.typography.bodyLarge.fontSize,
         ),
         trailingIcon = trailing,
-        shape = RoundedCornerShape(14.dp),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = c.accent,
-            unfocusedBorderColor = c.line,
-            focusedLabelColor = c.accent,
-            unfocusedLabelColor = c.ink2,
-            cursorColor = c.accent,
-            focusedContainerColor = c.surface,
-            unfocusedContainerColor = c.surface,
-        ),
         modifier = Modifier.fillMaxWidth(),
     )
 }
@@ -432,3 +423,13 @@ internal fun providerIcon(id: String): Int = when (id) {
     "groq" -> R.drawable.ic_provider_groq
     else -> R.drawable.ic_halo_sliders
 }
+
+/**
+ * Material's outlined field colours, but for the outline at rest: the soft [HaloColors.line] the
+ * cards use, not the theme's darker outline (kept for switches). Focused stays Material's accent.
+ */
+@Composable
+internal fun haloFieldColors() = OutlinedTextFieldDefaults.colors(
+    unfocusedBorderColor = Halo.colors.line,
+    disabledBorderColor = Halo.colors.line,
+)

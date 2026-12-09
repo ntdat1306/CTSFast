@@ -4,7 +4,6 @@ package com.ctsfast.settings
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
@@ -15,9 +14,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,7 +27,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.ctsfast.R
 import com.ctsfast.diagnostics.GOOGLE_PACKAGE
@@ -38,19 +34,17 @@ import com.ctsfast.diagnostics.SystemChecks
 import com.ctsfast.diagnostics.TriggerHistory
 import com.ctsfast.entry.bubble.BubbleSettings
 import com.ctsfast.trigger.TriggerConfig
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /** What the home page shows about the system and the settings, read once per refresh (see [rememberHomeStatus]). */
 internal class HomeStatus(context: Context) {
     /** The AI "Dịch câu" translates with. */
     val ai = com.ctsfast.translate.TranslateSettings.load(context).provider
+    /** How many contexts "Dịch câu" has to pick from. */
+    val contexts = com.ctsfast.translate.TranslateSettings.contexts(context).size
     val assistant = SystemChecks.assistant(context)
     val google = SystemChecks.googleApp(context)
     val bubble = BubbleSettings.load(context)
     val config = TriggerConfig.load(context)
-    val a11y = SystemChecks.accessibilityServiceEnabled(context)
     val historyCount = TriggerHistory.load(context).size
 }
 
@@ -74,18 +68,9 @@ internal fun LazyListScope.homePage(
             BubbleCard(status.bubble, power, onTestTrigger, onNavigate)
         }
     }
-    item { ReadinessCard(status, power) }
+    item { ReadinessCard(status, power, onNavigate) }
     item { HomeMenu(status, onNavigate) }
     item { VersionLine() }
-}
-
-internal fun LazyListScope.assistantPage(refreshTick: Int) {
-    item { AssistantCard(refreshTick) }
-    item { GoogleCard(refreshTick) }
-}
-
-internal fun LazyListScope.guidePage() {
-    item { GuideCard() }
 }
 
 /** The floating button at a glance: its orb, state and switch, a test call and the way to customise it. */
@@ -106,8 +91,10 @@ private fun BubbleCard(bubble: BubbleSettings, power: BubblePower, onTestTrigger
                 BubbleSettings.ACTION_CTS -> "Chạm bong bóng để mở Circle to Search ở bất kỳ đâu."
                 BubbleSettings.ACTION_TEXT -> "Chạm bong bóng để dịch một câu bằng AI."
                 BubbleSettings.ACTION_GEMINI -> "Chạm bong bóng để mở Gemini."
+                BubbleSettings.ACTION_NONE -> "Chạm bong bóng: không làm gì."
                 else -> "Chạm bong bóng để mở cài đặt."
-            } + " Giữ: ${BubbleSettings.actionVerb(bubble.longPress)}. Kéo xuống dấu X để tắt.",
+            } + (if (bubble.doubleTap != BubbleSettings.ACTION_NONE) " Chạm đúp: ${BubbleSettings.actionVerb(bubble.doubleTap)}." else "") +
+                " Giữ: ${BubbleSettings.actionVerb(bubble.longPress)}. Kéo xuống dấu X để tắt.",
             style = MaterialTheme.typography.bodyMedium,
             color = Halo.colors.ink2,
         )
@@ -128,9 +115,13 @@ private fun BubbleCard(bubble: BubbleSettings, power: BubblePower, onTestTrigger
     }
 }
 
-/** At-a-glance checklist: is everything in place for a fast CTS? */
+/**
+ * At-a-glance checklist: is everything in place for a fast CTS? Each row has the button to its own
+ * settings: the fix when something is wrong ("Chọn", "Cài", "Bật", "Sửa"), "Mở" otherwise.
+ */
 @Composable
-private fun ReadinessCard(status: HomeStatus, power: BubblePower) {
+private fun ReadinessCard(status: HomeStatus, power: BubblePower, onNavigate: (SettingsPage?) -> Unit) {
+    val context = LocalContext.current
     val assistant = status.assistant
     val google = status.google
     val googleOk = google.installed && google.enabled
@@ -147,6 +138,9 @@ private fun ReadinessCard(status: HomeStatus, power: BubblePower) {
                     null -> "Không đọc được, hãy tự kiểm tra"
                 },
                 assistant.isGoogle,
+                action = {
+                    SmallTonalButton(if (assistant.isGoogle == true) "Mở" else "Chọn") { SystemChecks.openDefaultAppsSettings(context) }
+                },
             )
             CheckRow(
                 "Google app",
@@ -156,6 +150,14 @@ private fun ReadinessCard(status: HomeStatus, power: BubblePower) {
                     else -> google.versionName
                 },
                 googleOk,
+                action = {
+                    when {
+                        !google.installed -> SmallTonalButton("Cài") { SystemChecks.openPlayStore(context, GOOGLE_PACKAGE) }
+                        !google.enabled -> SmallTonalButton("Bật") { SystemChecks.openAppDetails(context, GOOGLE_PACKAGE) }
+                        // Its page on Play: where it is updated.
+                        else -> SmallTonalButton("Mở") { SystemChecks.openPlayStore(context, GOOGLE_PACKAGE) }
+                    }
+                },
             )
             CheckRow(
                 "Google được chạy nền",
@@ -165,13 +167,23 @@ private fun ReadinessCard(status: HomeStatus, power: BubblePower) {
                     null -> "Không xác định"
                 },
                 google.ignoringBatteryOptimizations,
+                // The Google app's own page, where its battery use is set ("Không hạn chế").
+                action = if (google.installed) {
+                    {
+                        SmallTonalButton(if (google.ignoringBatteryOptimizations == false) "Sửa" else "Mở") {
+                            SystemChecks.openAppDetails(context, GOOGLE_PACKAGE)
+                        }
+                    }
+                } else {
+                    null
+                },
             )
             CheckRow(
                 "Nút nổi",
                 if (power.on) "Đang bật" else "Đang tắt",
                 if (power.on) true else null,
-                action = if (power.on) null else {
-                    { SmallTonalButton("Bật") { power.set(true) } }
+                action = {
+                    if (power.on) SmallTonalButton("Mở") { onNavigate(SettingsPage.BUBBLE) } else SmallTonalButton("Bật") { power.set(true) }
                 },
             )
         }
@@ -183,7 +195,6 @@ private fun HomeMenu(status: HomeStatus, onNavigate: (SettingsPage?) -> Unit) {
     val bubble = status.bubble
     val config = status.config
     val assistant = status.assistant
-    val a11y = status.a11y
     val historyCount = status.historyCount
 
     val look = if (bubble.style == BubbleSettings.STYLE_CIRCLE) {
@@ -215,6 +226,10 @@ private fun HomeMenu(status: HomeStatus, onNavigate: (SettingsPage?) -> Unit) {
                     },
                 ) { onNavigate(SettingsPage.AI_PROVIDER) },
                 MenuEntry(
+                    R.drawable.ic_halo_note, true, SettingsPage.CONTEXTS.title,
+                    if (status.contexts == 0) "Chưa có: thêm để AI dịch đúng ý hơn" else "${status.contexts} ngữ cảnh",
+                ) { onNavigate(SettingsPage.CONTEXTS) },
+                MenuEntry(
                     R.drawable.ic_halo_sparkle, true, SettingsPage.ASSISTANT.title,
                     when (assistant.isGoogle) {
                         true -> "Google là trợ lý mặc định"
@@ -224,12 +239,8 @@ private fun HomeMenu(status: HomeStatus, onNavigate: (SettingsPage?) -> Unit) {
                 ) { onNavigate(SettingsPage.ASSISTANT) },
                 MenuEntry(
                     R.drawable.ic_halo_bolt, true, SettingsPage.TRIGGER.title,
-                    "${if (config.vibrate) "Rung nhẹ" else "Không rung"} · trễ tile ${config.tileDelayMs} ms",
+                    "${if (config.vibrate) "Rung nhẹ" else "Không rung"} · chờ ô ${config.tileDelayMs} ms",
                 ) { onNavigate(SettingsPage.TRIGGER) },
-                MenuEntry(
-                    R.drawable.ic_halo_battery, true, SettingsPage.ACCESSIBILITY.title,
-                    if (a11y) "Dịch vụ trợ năng đang bật" else "Không bắt buộc khi dùng nút nổi",
-                ) { onNavigate(SettingsPage.ACCESSIBILITY) },
                 MenuEntry(
                     R.drawable.ic_halo_palette, true, SettingsPage.APPEARANCE.title,
                     appearanceSummary(),
@@ -245,12 +256,17 @@ private fun HomeMenu(status: HomeStatus, onNavigate: (SettingsPage?) -> Unit) {
                 ) { onNavigate(SettingsPage.HISTORY) },
                 MenuEntry(
                     R.drawable.ic_halo_info, false, SettingsPage.GUIDE.title,
-                    "Cách gọi CTS nhanh nhất, đo độ trễ",
+                    "Cách gọi CTS, dùng nút nổi, câu hỏi hay gặp",
                 ) { onNavigate(SettingsPage.GUIDE) },
                 MenuEntry(
                     R.drawable.ic_halo_sliders, false, SettingsPage.ADVANCED.title,
                     "Attribution tag, flags · thử nghiệm",
                 ) { onNavigate(SettingsPage.ADVANCED) },
+                MenuEntry(
+                    R.drawable.ic_halo_download, false, SettingsPage.ABOUT.title,
+                    "Phiên bản ${com.ctsfast.BuildConfig.VERSION_NAME}" +
+                        (com.ctsfast.update.Updater.available?.let { " · có bản mới ${it.version}" } ?: ""),
+                ) { onNavigate(SettingsPage.ABOUT) },
                 MenuEntry(
                     R.drawable.ic_halo_reset, false, "Đặt lại cài đặt",
                     "Đưa mọi cài đặt về mặc định",
@@ -260,113 +276,3 @@ private fun HomeMenu(status: HomeStatus, onNavigate: (SettingsPage?) -> Unit) {
     }
 }
 
-@Composable
-private fun AssistantCard(refreshTick: Int) {
-    val context = LocalContext.current
-    val status = remember(refreshTick) { SystemChecks.assistant(context) }
-    var details by rememberSaveable { mutableStateOf(false) }
-    Section("Trợ lý số mặc định", "Bắt buộc là Google thì CTS mới mở được") {
-        when (status.isGoogle) {
-            true -> StatusLine("Trạng thái", "Google", true)
-            false -> StatusLine("Trạng thái", "KHÔNG phải Google", false)
-            null -> StatusLine("Trạng thái", "Không đọc được (ROM chặn)", null)
-        }
-        if (details) {
-            Text(
-                "assistant = ${status.assistant ?: "—"}\nvoice_interaction_service = ${status.voiceInteractionService ?: "—"}",
-                style = MaterialTheme.typography.bodySmall,
-                fontFamily = FontFamily.Monospace,
-            )
-        }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (status.isGoogle != true) {
-                Button(onClick = { SystemChecks.openDefaultAppsSettings(context) }) { Text("Chọn trợ lý mặc định") }
-            }
-            TextButton(onClick = { details = !details }) { Text(if (details) "Ẩn chi tiết" else "Xem chi tiết") }
-        }
-    }
-}
-
-@Composable
-private fun GoogleCard(refreshTick: Int) {
-    val context = LocalContext.current
-    val g = remember(refreshTick) { SystemChecks.googleApp(context) }
-    val df = remember { SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()) }
-    Section("Google app", "Yếu tố quyết định tốc độ mở CTS") {
-        if (!g.installed) {
-            StatusLine("Google app", "Chưa cài", false)
-            return@Section
-        }
-        StatusLine("Phiên bản", "${g.versionName} · ${df.format(Date(g.lastUpdateTime))}", g.enabled)
-        StatusLine(
-            "Đang chạy",
-            when (g.running) {
-                true -> "Có"
-                false -> "Không"
-                null -> "Không xác định"
-            },
-            g.running,
-        )
-        StatusLine("Bị force-stop", if (g.stopped) "Có" else "Không", !g.stopped)
-        StatusLine(
-            "Bỏ qua tối ưu pin",
-            when (g.ignoringBatteryOptimizations) {
-                true -> "Có"
-                false -> "Không"
-                null -> "Không xác định"
-            },
-            g.ignoringBatteryOptimizations,
-        )
-        Hint(
-            "Trong chi tiết app Google: pin \"Không hạn chế\", bật Tự khởi động, cho phép chạy nền. " +
-                "Nếu Google bị điện thoại dọn khỏi bộ nhớ, lần mở CTS đầu tiên sẽ chậm."
-        )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { SystemChecks.openAppDetails(context, GOOGLE_PACKAGE) }) { Text("Chi tiết app Google") }
-            OutlinedButton(onClick = { SystemChecks.openBatteryOptimizationSettings(context) }) { Text("Tối ưu pin") }
-        }
-    }
-}
-
-@Composable
-private fun GuideCard() = Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
-    Section("Các cách gọi CTS, từ nhanh đến chậm") {
-        Text(
-            "1. Nút nổi (hoặc nút trợ năng): không mở activity nào, app luôn sẵn sàng. Nút nổi không cần trợ năng " +
-                "nên không làm app ngân hàng chặn.\n\n" +
-                "2. Gán mở app \"CTS Fast\" vào cử chỉ, phím tắt hoặc quả cầu nổi: CTS chụp đúng màn hình đang mở. " +
-                "Thanh cạnh bên của một số điện thoại có thể mở app chậm từ lần thứ hai.\n\n" +
-                "3. Tile Quick Settings: phải chờ panel thu lại (delay tile trong \"Khi gọi CTS\").\n\n" +
-                "Bấm icon ở màn hình chính thì CTS sẽ chụp launcher.",
-            style = MaterialTheme.typography.bodyMedium,
-        )
-    }
-    Section("Nút nổi") {
-        Text(
-            "Chạm: mở CTS · Giữ: mở cài đặt, hoặc mở bảng Gemini (Ask Gemini, có nút Live) nếu chọn ở Bong bóng → Hành vi · " +
-                "Kéo: di chuyển (tự hít vào mép gần nhất).\n\n" +
-                "Kéo nút xuống dấu X hiện ở cuối màn hình rồi thả (hoặc hất mạnh nút về phía X) để tắt nút nổi, " +
-                "giống bong bóng chat Messenger. Bỏ được ở Bong bóng → Hành vi.\n\n" +
-                "Khi bật, nút không chạy timer hay quét gì, chỉ giữ app trong bộ nhớ; tắt là giải phóng hoàn toàn. " +
-                "Bật/tắt nhanh: nút \"Tắt\" trên thông báo, ô \"Nút nổi CTS\" trong Trung tâm điều khiển, " +
-                "hoặc giữ icon app → \"Bật/tắt nút nổi\".\n\n" +
-                "App ngân hàng thường chỉ tự ẩn nút nổi khi bạn ở trong app đó, không chặn như với trợ năng.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = Halo.colors.ink,
-        )
-    }
-    Section("Mở màn hình cài đặt này") {
-        Text(
-            "Giữ icon app → \"Cài đặt\", giữ nút nổi (khi chưa đổi thành Gemini), chạm vào thông báo của nút nổi, hoặc giữ tile.",
-            style = MaterialTheme.typography.bodyMedium,
-        )
-    }
-    Section("Đo độ trễ phía Google") {
-        Text(
-            "adb logcat | grep -iE \"omni|CTSFast|VoiceInteraction\"",
-            style = MaterialTheme.typography.bodySmall,
-            fontFamily = FontFamily.Monospace,
-        )
-        Hint("\"Omni invocation failed: not enabled\" nghĩa là Google chưa bật CTS cho máy/tài khoản này (có thể chỉ tạm thời sau khi Google vừa cập nhật).")
-    }
-}
