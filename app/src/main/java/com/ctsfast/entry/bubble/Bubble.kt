@@ -150,7 +150,7 @@ data class BubbleSettings(
         /** Nothing ("Không làm gì"). */
         const val ACTION_NONE = 5
         const val DEFAULT_TAP_ACTION = ACTION_CTS
-        const val DEFAULT_LONG_PRESS = ACTION_SETTINGS
+        const val DEFAULT_LONG_PRESS = ACTION_GEMINI
         const val DEFAULT_DOUBLE_TAP = ACTION_NONE
         /** The actions in Settings order, with their short names. */
         val ACTIONS: List<Pair<Int, String>> = listOf(
@@ -174,7 +174,7 @@ data class BubbleSettings(
 
         const val STYLE_EDGE = 0
         const val STYLE_CIRCLE = 1
-        const val DEFAULT_STYLE = STYLE_EDGE
+        const val DEFAULT_STYLE = STYLE_CIRCLE
 
         /** Sentinel (fully transparent, never a real choice) meaning "follow the system accent". */
         const val COLOR_SYSTEM = 0
@@ -416,10 +416,10 @@ data class BubbleSettings(
         /** On by default; without Usage access the button simply keeps using [restoreMs]. */
         const val DEFAULT_RESTORE_ON_CTS_CLOSE = true
         const val DEFAULT_START_ON_BOOT = true
-        const val DEFAULT_EDGE_HIDE = 0
+        const val DEFAULT_EDGE_HIDE = -5
         const val DEFAULT_DRAG_DISMISS = true
-        const val DEFAULT_SHOW_HINTS = true
-        const val DEFAULT_GRADIENT = false
+        const val DEFAULT_SHOW_HINTS = false
+        const val DEFAULT_GRADIENT = true
         const val DEFAULT_GLASS = true
         const val DEFAULT_HALO = true
 

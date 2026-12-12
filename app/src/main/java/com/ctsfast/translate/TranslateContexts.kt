@@ -5,7 +5,7 @@ import org.json.JSONArray
 
 /**
  * The contexts of "Dịch câu": what the user writes about the situation ("Tôi đang chat với nhà bán
- * hàng"), added on the "Ngữ cảnh Dịch câu" page and picked in the sheet. Told to the AI as written.
+ * hàng"), added on the settings' "Dịch câu" page and picked in the sheet. Told to the AI as written.
  */
 object TranslateContexts {
     /** The most contexts kept. */

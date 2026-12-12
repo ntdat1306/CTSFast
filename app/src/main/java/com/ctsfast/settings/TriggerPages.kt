@@ -25,7 +25,27 @@ internal fun LazyListScope.triggerPage() {
 }
 
 internal fun LazyListScope.advancedPage() {
+    item { BubbleViaAppCard() }
     item { AdvancedCard() }
+}
+
+/** "Nút nổi gọi CTS như mở app" ([TriggerConfig.bubbleViaApp]), for ROMs where the button opens nothing. */
+@Composable
+private fun BubbleViaAppCard() {
+    val context = LocalContext.current
+    val prefs = remember { TriggerConfig.prefs(context) }
+    var on by remember { mutableStateOf(prefs.getBoolean(TriggerConfig.KEY_BUBBLE_VIA_APP, TriggerConfig.DEFAULT_BUBBLE_VIA_APP)) }
+    Section("Nút nổi") {
+        SwitchRow(
+            title = "Nút nổi gọi CTS như mở app",
+            subtitle = "Dùng khi nút nổi không mở được CTS nhưng icon app thì được. Chậm hơn một chút",
+            checked = on,
+            onChange = {
+                on = it
+                prefs.edit().putBoolean(TriggerConfig.KEY_BUBBLE_VIA_APP, it).apply()
+            },
+        )
+    }
 }
 
 @Composable

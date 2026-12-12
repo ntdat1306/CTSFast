@@ -4,32 +4,24 @@ package com.ctsfast.settings
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import androidx.compose.foundation.clickable
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
-import androidx.compose.material3.LocalMinimumInteractiveComponentSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.ctsfast.entry.bubble.BubbleSettings
@@ -72,55 +64,63 @@ object ResetSettings {
     }
 }
 
-/** The question before resetting: what goes back to default, what stays, and the API keys' choice. */
+/**
+ * The "Đặt lại cài đặt" page: what goes back to default, what stays, a switch for the API keys
+ * (kept by default), then the button. Done, the app starts again on the home page.
+ */
+internal fun LazyListScope.resetPage(onNavigate: (SettingsPage?) -> Unit) {
+    item { ResetCard(onNavigate) }
+}
+
 @Composable
-internal fun ResetSettingsDialog(onClose: () -> Unit) {
+private fun ResetCard(onNavigate: (SettingsPage?) -> Unit) {
     val context = LocalContext.current
     val c = Halo.colors
     var keepKeys by rememberSaveable { mutableStateOf(true) }
-    AlertDialog(
-        onDismissRequest = onClose,
-        containerColor = c.surface,
-        title = { Text("Đặt lại cài đặt?", color = c.ink) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    "Nút nổi, Dịch câu, nhà cung cấp AI, giao diện và cách gọi CTS trở về như lúc mới cài. " +
-                        "Lịch sử gọi và số lần dùng AI vẫn giữ nguyên.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = c.ink2,
-                )
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable(role = Role.Checkbox) { keepKeys = !keepKeys },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    // Its box in line with the text above: the row is the touch target, so the
-                    // checkbox needs no 48 dp of its own around it.
-                    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
-                        Checkbox(
-                            checked = keepKeys,
-                            onCheckedChange = null,
-                            colors = CheckboxDefaults.colors(checkedColor = c.accent),
-                        )
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Text("Giữ lại API key", style = MaterialTheme.typography.bodyLarge, color = c.ink)
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                ResetSettings.reset(context, keepKeys)
-                onClose()
-                // Every page shows what is saved now.
-                context.findActivity()?.recreate()
-            }) { Text("Đặt lại", color = c.danger, fontWeight = FontWeight.SemiBold) }
-        },
-        dismissButton = { TextButton(onClick = onClose) { Text("Huỷ", color = c.ink2) } },
-    )
+    Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
+        Section("Về mặc định", spacing = 10.dp) {
+            ResetLine("Bong bóng: kiểu dáng, thao tác, hành vi")
+            ResetLine("Dịch câu và ngữ cảnh")
+            ResetLine("Nhà cung cấp AI, giao diện")
+            ResetLine("Khi gọi CTS, Nâng cao")
+        }
+        Section("Giữ nguyên", spacing = 10.dp) {
+            ResetLine("Lịch sử gọi CTS, số lần dùng AI")
+            ResetLine("Nút nổi đang bật hay tắt")
+        }
+        Section {
+            SwitchRow(
+                title = "Giữ lại API key",
+                subtitle = if (keepKeys) "Không phải nhập lại key" else "Key cũng bị xoá",
+                checked = keepKeys,
+                onChange = { keepKeys = it },
+            )
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(
+                onClick = {
+                    ResetSettings.reset(context, keepKeys)
+                    Toast.makeText(context, "Đã đặt lại cài đặt", Toast.LENGTH_SHORT).show()
+                    // Back home, every page drawn again from what is saved now.
+                    onNavigate(null)
+                    context.findActivity()?.recreate()
+                },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = c.danger, contentColor = c.onAccent),
+            ) { Text("Đặt lại cài đặt", fontWeight = FontWeight.SemiBold) }
+            Hint("Không hoàn tác được.")
+        }
+    }
+}
+
+/** One item of a list: a dot, then the words. */
+@Composable
+private fun ResetLine(text: String) {
+    val c = Halo.colors
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("•", style = MaterialTheme.typography.bodyLarge, color = c.ink2)
+        Text(text, style = MaterialTheme.typography.bodyLarge, color = c.ink)
+    }
 }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {

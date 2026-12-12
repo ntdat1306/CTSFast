@@ -20,6 +20,8 @@ data class TranslateSettings(val provider: ProviderConfig) {
         private const val KEY_CONTEXTS = "text_contexts"
         /** The context picked in the sheet, as written; none when empty or no longer in the list. */
         private const val KEY_CONTEXT_PICKED = "text_context_picked"
+        /** Opening the sheet shows the last text and translation again (on) or starts empty (off). */
+        private const val KEY_REMEMBER_TEXT = "text_remember"
         /**
          * Before 1.36 the sheet offered set situations and "Tuỳ chọn", the user's own words
          * ([OLD_CUSTOM]). Those words become the first context; the rest is dropped.
@@ -114,6 +116,9 @@ data class TranslateSettings(val provider: ProviderConfig) {
         /** "Dịch câu": the language chosen to translate into (one of [TextTranslate.TARGETS]). */
         fun textTarget(context: Context): Language = TextTranslate.targetByCode(prefs(context).getString(KEY_TEXT_TARGET, null))
         fun setTextTarget(context: Context, code: String) = prefs(context).edit().putString(KEY_TEXT_TARGET, code).apply()
+        /** "Ghi nhớ câu cần dịch": on by default, as the sheet always did. */
+        fun remembersText(context: Context): Boolean = prefs(context).getBoolean(KEY_REMEMBER_TEXT, true)
+        fun setRemembersText(context: Context, on: Boolean) = prefs(context).edit().putBoolean(KEY_REMEMBER_TEXT, on).apply()
 
         /** Ready to call: a URL, and a key for the built-in providers. */
         fun configured(config: ProviderConfig): Boolean =

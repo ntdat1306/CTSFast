@@ -16,11 +16,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -41,6 +37,8 @@ internal class HomeStatus(context: Context) {
     val ai = com.ctsfast.translate.TranslateSettings.load(context).provider
     /** How many contexts "Dịch câu" has to pick from. */
     val contexts = com.ctsfast.translate.TranslateSettings.contexts(context).size
+    /** "Ghi nhớ câu cần dịch". */
+    val remembersText = com.ctsfast.translate.TranslateSettings.remembersText(context)
     val assistant = SystemChecks.assistant(context)
     val google = SystemChecks.googleApp(context)
     val bubble = BubbleSettings.load(context)
@@ -206,8 +204,6 @@ private fun HomeMenu(status: HomeStatus, onNavigate: (SettingsPage?) -> Unit) {
     } else {
         "thanh mép"
     }
-    var resetting by rememberSaveable { mutableStateOf(false) }
-    if (resetting) ResetSettingsDialog(onClose = { resetting = false })
     // Two groups like the system settings list: everyday settings, then history/help/advanced.
     Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
         MenuGroup(
@@ -226,9 +222,10 @@ private fun HomeMenu(status: HomeStatus, onNavigate: (SettingsPage?) -> Unit) {
                     },
                 ) { onNavigate(SettingsPage.AI_PROVIDER) },
                 MenuEntry(
-                    R.drawable.ic_halo_note, true, SettingsPage.CONTEXTS.title,
-                    if (status.contexts == 0) "Chưa có: thêm để AI dịch đúng ý hơn" else "${status.contexts} ngữ cảnh",
-                ) { onNavigate(SettingsPage.CONTEXTS) },
+                    R.drawable.ic_halo_note, true, SettingsPage.TEXT_TRANSLATE.title,
+                    (if (status.remembersText) "Ghi nhớ câu" else "Không ghi nhớ câu") + " · " +
+                        (if (status.contexts == 0) "chưa có ngữ cảnh" else "${status.contexts} ngữ cảnh"),
+                ) { onNavigate(SettingsPage.TEXT_TRANSLATE) },
                 MenuEntry(
                     R.drawable.ic_halo_sparkle, true, SettingsPage.ASSISTANT.title,
                     when (assistant.isGoogle) {
@@ -260,7 +257,7 @@ private fun HomeMenu(status: HomeStatus, onNavigate: (SettingsPage?) -> Unit) {
                 ) { onNavigate(SettingsPage.GUIDE) },
                 MenuEntry(
                     R.drawable.ic_halo_sliders, false, SettingsPage.ADVANCED.title,
-                    "Attribution tag, flags · thử nghiệm",
+                    "Nút nổi gọi như mở app, attribution tag, flags",
                 ) { onNavigate(SettingsPage.ADVANCED) },
                 MenuEntry(
                     R.drawable.ic_halo_download, false, SettingsPage.ABOUT.title,
@@ -268,9 +265,9 @@ private fun HomeMenu(status: HomeStatus, onNavigate: (SettingsPage?) -> Unit) {
                         (com.ctsfast.update.Updater.available?.let { " · có bản mới ${it.version}" } ?: ""),
                 ) { onNavigate(SettingsPage.ABOUT) },
                 MenuEntry(
-                    R.drawable.ic_halo_reset, false, "Đặt lại cài đặt",
+                    R.drawable.ic_halo_reset, false, SettingsPage.RESET.title,
                     "Đưa mọi cài đặt về mặc định",
-                ) { resetting = true },
+                ) { onNavigate(SettingsPage.RESET) },
             ),
         )
     }

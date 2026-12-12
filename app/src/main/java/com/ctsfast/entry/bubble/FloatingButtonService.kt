@@ -38,6 +38,8 @@ import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
 import android.widget.Toast
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import com.ctsfast.R
 import com.ctsfast.diagnostics.ProcessClock
 import com.ctsfast.diagnostics.SystemChecks
@@ -124,6 +126,7 @@ class FloatingButtonService : Service() {
     override fun onCreate() {
         super.onCreate()
         running = true
+        current = this
         wm = getSystemService(WindowManager::class.java)
         settings = BubbleSettings.load(this)
         ProcessClock.markWarm()
@@ -155,6 +158,7 @@ class FloatingButtonService : Service() {
 
     override fun onDestroy() {
         running = false
+        if (current === this) current = null
         inForeground = false
         handler.removeCallbacksAndMessages(null)
         cancelSettle()
@@ -572,9 +576,37 @@ class FloatingButtonService : Service() {
 
     private fun fire(t0: Long) {
         val config = TriggerConfig.load(this)
+        if (config.bubbleViaApp) {
+            fireViaApp()
+            return
+        }
         val shot = TriggerRunner.fire(TriggerSource.BUBBLE, config, 0, t0)
         if (settings.hideFromCapture) scheduleRestore(shot.outcome.success)
         TriggerRunner.report(this, shot, config)
+    }
+
+    /**
+     * "Nút nổi gọi CTS như mở app": the launcher's activity makes the call, from the foreground and
+     * with its entry point; it also records it. The button waits as after a call that went out; if
+     * the call fails, the activity says so ([callFailed]) and the button comes back at once.
+     */
+    private fun fireViaApp() {
+        val started = runCatching {
+            startActivity(
+                Intent(this, com.ctsfast.entry.TriggerActivity::class.java)
+                    .putExtra(TriggerSource.EXTRA, TriggerSource.BUBBLE_VIA_APP.name)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION),
+            )
+        }.onFailure { Log.e(TAG, "bubble via app: cannot start the activity", it) }.isSuccess
+        if (settings.hideFromCapture) scheduleRestore(started)
+        if (!started) Toast.makeText(this, "Không mở được Circle to Search từ nút nổi.", Toast.LENGTH_SHORT).show()
+    }
+
+    /** Nothing to wait for any more: the button back on the screen now. */
+    private fun showAgain() {
+        handler.removeCallbacks(restore)
+        ctsWatcher.cancel()
+        restore.run()
     }
 
     private fun scheduleRestore(triggered: Boolean) {
@@ -1035,6 +1067,18 @@ class FloatingButtonService : Service() {
         @Volatile
         var running = false
             private set
+
+        /** The running service, for [callFailed]; same process as the activity that calls it. */
+        @Volatile
+        private var current: FloatingButtonService? = null
+
+        /**
+         * "Nút nổi gọi CTS như mở app": the launcher's activity made the call and it failed. The
+         * button, hidden for CTS, comes back now rather than after waiting for a CTS that never opens.
+         */
+        fun callFailed() {
+            current?.let { s -> s.handler.post { s.showAgain() } }
+        }
 
         /** startForeground() has been called: from here on stopService() cannot crash the app. */
         @Volatile

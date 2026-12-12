@@ -55,14 +55,15 @@ enum class SettingsPage(val title: String, val parent: SettingsPage? = null) {
     BUBBLE_ACTIONS("Thao tác", BUBBLE),
     BUBBLE_BEHAVIOUR("Hành vi", BUBBLE),
     AI_PROVIDER("Nhà cung cấp AI"),
-    CONTEXTS("Ngữ cảnh Dịch câu"),
+    TEXT_TRANSLATE("Dịch câu"),
     ASSISTANT("Trợ lý & Google app"),
     TRIGGER("Khi gọi CTS"),
     APPEARANCE("Giao diện"),
     HISTORY("Lịch sử gọi CTS"),
     ADVANCED("Nâng cao"),
     GUIDE("Hướng dẫn"),
-    ABOUT("Thông tin phiên bản");
+    ABOUT("Thông tin phiên bản"),
+    RESET("Đặt lại cài đặt");
 
     companion object {
         fun fromName(name: String?): SettingsPage? = entries.firstOrNull { it.name == name }
@@ -110,7 +111,7 @@ fun SettingsScreen(
                     SettingsPage.BUBBLE_ACTIONS -> bubbleActionsPage(refreshTick, power)
                     SettingsPage.BUBBLE_BEHAVIOUR -> bubbleBehaviourPage(refreshTick, power)
                     SettingsPage.AI_PROVIDER -> aiPage(refreshTick)
-                    SettingsPage.CONTEXTS -> contextsPage()
+                    SettingsPage.TEXT_TRANSLATE -> translatePage()
                     SettingsPage.ASSISTANT -> assistantPage(refreshTick)
                     SettingsPage.TRIGGER -> triggerPage()
                     SettingsPage.APPEARANCE -> appearancePage()
@@ -118,6 +119,7 @@ fun SettingsScreen(
                     SettingsPage.ADVANCED -> advancedPage()
                     SettingsPage.GUIDE -> guidePage(onNavigate)
                     SettingsPage.ABOUT -> aboutPage()
+                    SettingsPage.RESET -> resetPage(onNavigate)
                 }
             }
         }

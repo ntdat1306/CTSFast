@@ -56,6 +56,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -236,6 +237,15 @@ private fun TextTranslateSheet(
     val sheet = sheetStyle(Appearance.palette, Halo.dark)
     val scope = rememberCoroutineScope()
     val engine = remember { TranslateEngine() }
+    // "Ghi nhớ câu cần dịch" off: every opening starts empty, the last text and translation forgotten.
+    // Once per opening (saved across a rotation, which must not lose what is being typed).
+    rememberSaveable {
+        if (!TranslateSettings.remembersText(context)) {
+            TextTranslate.lastText = ""
+            TextTranslate.lastResult = ""
+        }
+        true
+    }
     var text by remember { mutableStateOf(TextTranslate.lastText) }
     var result by remember { mutableStateOf(TextTranslate.lastResult) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -408,7 +418,7 @@ private fun TextTranslateSheet(
                     ) { code -> pickTarget(code) } }
                 }
                 Box(Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(0.5.dp).background(c.line))
-                // None, the user's own (written on the "Ngữ cảnh Dịch câu" page), and the way there.
+                // None, the user's own (written on the settings' "Dịch câu" page), and the way there.
                 HaloSelect(
                     label = "Ngữ cảnh",
                     options = listOf(SelectOption(NO_CONTEXT, "Không dùng ngữ cảnh")) +
@@ -419,7 +429,7 @@ private fun TextTranslateSheet(
                     trigger = { _, open -> ChoiceRow("Ngữ cảnh", picked.ifEmpty { "Không dùng" }, open) },
                 ) { i ->
                     if (i == EDIT_CONTEXTS) {
-                        openSettings(SettingsPage.CONTEXTS)
+                        openSettings(SettingsPage.TEXT_TRANSLATE)
                         return@HaloSelect
                     }
                     val chosen = contexts.getOrNull(i).orEmpty()

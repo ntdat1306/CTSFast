@@ -24,7 +24,7 @@ Cơ chế gọi CTS lấy từ [MiCTS](https://github.com/parallelcc/MiCTS) (GPL
 
 - Code miễn hidden-API cho đúng interface `IVoiceInteractionManagerService` (`HiddenApiBypass.addHiddenApiExemptions`), rồi liệt kê mọi method tên `showSessionFromSession` bằng reflection thường. Nếu cách này không ra kết quả, code chuyển sang `HiddenApiBypass.getDeclaredMethods`. Trên emulator, cách này đo được nhanh hơn việc dùng thẳng `HiddenApiBypass.getDeclaredMethods`. Code ưu tiên overload có 4 tham số trên API 34+ và 3 tham số dưới API 34, rồi chọn overload có kiểu khớp nhất với `(IBinder, Bundle, int, String)`. Tham số được điền theo kiểu: token `null`, `Bundle` args, `int` đầu tiên là flags, `String` đầu tiên là attribution tag. Nếu ROM thêm tham số khác, các tham số đó nhận giá trị mặc định.
 - Chữ ký tìm được và tất cả ứng viên được ghi vào log `CTSFast` một lần, ngay khi resolve.
-- Bundle gồm `invocation_time_ms = SystemClock.elapsedRealtime()` và `omni.entry_point`: 1 khi mở app hoặc test, 2 khi gọi từ tile, 3 khi gọi từ nút nổi.
+- Bundle gồm `invocation_time_ms = SystemClock.elapsedRealtime()` và `omni.entry_point`: 1 khi mở app hoặc test, 2 khi gọi từ tile, 3 khi gọi từ nút nổi. Với *Nâng cao → Nút nổi gọi CTS như mở app*, nút nổi mở đúng activity của icon app (app lên tiền cảnh) và gửi 1 như mở app: cho ROM chặn lệnh gọi từ dịch vụ nền hoặc không nhận mã 3 (gặp trên OnePlus ColorOS: icon mở được CTS, nút nổi thì không). Chậm hơn một chút.
 - Nếu hàm trả `false` hoặc ném exception, trigger được tính là thất bại. App hiện Toast kèm gợi ý và không crash. Nếu gặp `DeadObjectException`, app bỏ cache và thử lại một lần.
 
 ### Tối ưu tốc độ

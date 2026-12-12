@@ -88,7 +88,10 @@ object TextTranslate {
             ?: throw TranslateException(TranslateException.Kind.BAD_RESPONSE)
     }
 
-    /** What was last typed (translated or not) and the last translation, so opening the sheet again shows them. */
+    /**
+     * What was last typed (translated or not) and the last translation, so opening the sheet again
+     * shows them; with "Ghi nhớ câu cần dịch" off, cleared on opening.
+     */
     @Volatile var lastText: String = ""
     @Volatile var lastResult: String = ""
 

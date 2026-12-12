@@ -38,12 +38,31 @@ import com.ctsfast.R
 import com.ctsfast.translate.TranslateContexts
 import com.ctsfast.translate.TranslateSettings
 
-internal fun LazyListScope.contextsPage() {
+/** Settings of "Dịch câu": what opening the sheet shows, and the user's contexts. */
+internal fun LazyListScope.translatePage() {
+    item { RememberTextCard() }
     item { ContextsCard() }
 }
 
+@Composable
+private fun RememberTextCard() {
+    val context = LocalContext.current
+    var on by remember { mutableStateOf(TranslateSettings.remembersText(context)) }
+    Section("Khi mở bảng Dịch câu") {
+        SwitchRow(
+            title = "Ghi nhớ câu cần dịch",
+            subtitle = if (on) "Mở lại vẫn thấy câu và bản dịch lần trước" else "Mỗi lần mở, ô nhập để trống",
+            checked = on,
+            onChange = {
+                on = it
+                TranslateSettings.setRemembersText(context, it)
+            },
+        )
+    }
+}
+
 /**
- * "Ngữ cảnh Dịch câu": the user writes what they are doing ("Tôi đang chat với nhà bán hàng"), and
+ * The contexts of "Dịch câu": the user writes what they are doing ("Tôi đang chat với nhà bán hàng"), and
  * picks one in the sheet: the AI chooses its words and tone by it. A tap on one edits it.
  */
 @Composable

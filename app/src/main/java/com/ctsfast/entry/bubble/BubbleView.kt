@@ -20,7 +20,7 @@ import android.view.View
  */
 @SuppressLint("ViewConstructor")
 class BubbleView(context: Context) : View(context) {
-    var style: Int = BubbleSettings.STYLE_EDGE
+    var style: Int = BubbleSettings.DEFAULT_STYLE
         set(value) {
             if (field == value) return
             field = value

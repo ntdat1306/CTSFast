@@ -23,7 +23,12 @@ class TriggerActivity : Activity() {
         // Context and intent are already attached here, so the trigger goes out before super.onCreate.
         val source = TriggerSource.fromIntent(intent)
         val config = TriggerConfig.load(this)
-        val delay = if (source == TriggerSource.TILE) config.tileDelayMs else config.launchDelayMs
+        val delay = when (source) {
+            TriggerSource.TILE -> config.tileDelayMs
+            // Already hidden and waited for by the button: no more wait than a direct call has.
+            TriggerSource.BUBBLE_VIA_APP -> 0
+            else -> config.launchDelayMs
+        }
         val shot = TriggerRunner.fire(source, config, delay, t0)
 
         super.onCreate(savedInstanceState)
@@ -38,6 +43,10 @@ class TriggerActivity : Activity() {
         }
 
         TriggerRunner.report(applicationContext, shot, config)
+        // From the floating button and it failed: the button, hidden for CTS, shows again now.
+        if (source == TriggerSource.BUBBLE_VIA_APP && !shot.outcome.success) {
+            com.ctsfast.entry.bubble.FloatingButtonService.callFailed()
+        }
         // We are briefly in the foreground here, which is when a foreground service may be started.
         Bubble.restoreIfKilled(applicationContext)
     }
