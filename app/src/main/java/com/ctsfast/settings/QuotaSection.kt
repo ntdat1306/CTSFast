@@ -86,13 +86,15 @@ internal fun QuotaSection(refreshTick: Int) {
         if (Quota.hasBalance(host) && config.apiKey.isNotBlank()) loadBalance()
     }
 
-    val canRefresh = ready && (Quota.hasBalance(host) || Quota.sendsLimits(host))
+    // The balance is asked only with a key: "Tuỳ chỉnh" counts as ready with a URL alone.
+    val askBalance = Quota.hasBalance(host) && config.apiKey.isNotBlank()
+    val canRefresh = ready && (askBalance || Quota.sendsLimits(host))
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Overline("Hạn mức còn lại", trailing = config.preset.label, trailingColor = Halo.colors.ink)
         HaloCard(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             if (Quota.hasBalance(host)) {
                 when (val b = balance) {
-                    null -> Hint(if (ready) "Đang hỏi số dư…" else "Nhập API key để xem số dư.")
+                    null -> Hint(if (askBalance) "Đang hỏi số dư…" else "Nhập API key để xem số dư.")
                     else -> b.fold(
                         { BalanceBar(it) },
                         { e -> Text((e as? TranslateException)?.userMessage ?: "Không lấy được số dư: ${e.message}", style = MaterialTheme.typography.bodyMedium, color = Halo.colors.danger) },
@@ -107,15 +109,16 @@ internal fun QuotaSection(refreshTick: Int) {
                 buildString {
                     append(
                         when {
-                            host == Quota.HOST_DEEPSEEK -> "DeepSeek không giới hạn số lượt gọi: mỗi lần dịch trừ vào số dư. Thanh so với số dư ngay sau lần nạp gần nhất."
-                            host == Quota.HOST_GEMINI -> "Google không cho xem hạn mức qua API key. Gói miễn phí giới hạn số yêu cầu mỗi phút và mỗi ngày tuỳ model; xem mức đã dùng tại aistudio.google.com/usage."
-                            host == Quota.HOST_OPENROUTER -> "Số dư tín dụng của tài khoản OpenRouter (hoặc giới hạn đặt cho key này)."
-                            snapshot == null && Quota.sendsLimits(host) -> "Hạn mức được gửi kèm mỗi lần dịch. Bấm Làm mới để hỏi ngay (gửi một yêu cầu dịch rất nhỏ)."
-                            snapshot == null -> "Máy chủ này chưa gửi thông tin hạn mức."
+                            host == Quota.HOST_DEEPSEEK -> "Không giới hạn lượt gọi, mỗi lần dịch trừ vào số dư. Thanh tính từ lần nạp gần nhất."
+                            host == Quota.HOST_GEMINI -> "Google không cho xem hạn mức qua API key. Xem mức đã dùng tại aistudio.google.com/usage."
+                            host == Quota.HOST_OPENROUTER -> "Số dư tín dụng OpenRouter, hoặc giới hạn của key này."
+                            snapshot == null && Quota.sendsLimits(host) && canRefresh -> "Chưa có số liệu. Bấm Làm mới để hỏi (gửi một yêu cầu rất nhỏ)."
+                            snapshot == null && Quota.sendsLimits(host) -> "Hạn mức hiện sau lần dịch đầu tiên."
+                            snapshot == null -> "Máy chủ này không gửi thông tin hạn mức."
                             else -> "Theo lần gọi gần nhất. Đầy dần lại theo thời gian."
                         },
                     )
-                    append(" Hôm nay app đã gửi $today yêu cầu.")
+                    append(" Hôm nay: $today yêu cầu.")
                 },
             )
             if (canRefresh) {
@@ -126,7 +129,7 @@ internal fun QuotaSection(refreshTick: Int) {
                             busy = true
                             probeError = null
                             scope.launch {
-                                if (Quota.hasBalance(host)) loadBalance()
+                                if (askBalance) loadBalance()
                                 if (Quota.sendsLimits(host)) {
                                     withContext(Dispatchers.IO) {
                                         runCatching { TextTranslate.translate(TranslateEngine(), PROBE, config, TextTranslate.VIETNAMESE) }

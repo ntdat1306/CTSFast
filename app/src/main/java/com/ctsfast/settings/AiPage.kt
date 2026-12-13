@@ -5,6 +5,7 @@ import android.os.SystemClock
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -25,7 +27,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -67,10 +68,7 @@ internal fun LazyListScope.aiPage(refreshTick: Int) {
     item { ProviderSection() }
     item { QuotaSection(refreshTick) }
     item {
-        Hint(
-            "Khi bạn bấm Dịch ở bảng Dịch câu, câu đó được gửi tới nhà cung cấp AI đã chọn, bằng API key của bạn. " +
-                "Không có gì được gửi đi khi bạn không dịch.",
-        )
+        Hint("Chỉ khi bấm Dịch, câu đó mới được gửi tới nhà cung cấp đã chọn, bằng API key của bạn.")
     }
 }
 
@@ -122,10 +120,10 @@ private fun ProviderSection() {
                 TranslateSettings.setProvider(context, id)
             }
             HaloField(
-                label = if (custom) "API key (không bắt buộc)" else "API key",
+                label = if (custom) "API key (tuỳ chọn)" else "API key",
                 value = key,
                 onChange = { key = it; TranslateSettings.setKey(context, providerId, it.trim()) },
-                placeholder = if (custom) "Dùng trong headers/URL bằng {{api_key}}" else "Dán API key vào đây",
+                placeholder = if (custom) "Chèn vào bằng {{api_key}}" else "Dán API key vào đây",
                 password = !showKey,
                 trailing = {
                     IconButton(onClick = { showKey = !showKey }) {
@@ -152,14 +150,15 @@ private fun ProviderSection() {
                 placeholder = preset.url.ifBlank { "https://…/v1/chat/completions" },
                 keyboard = KeyboardType.Uri,
             )
-            if (preset.format == ApiFormat.GEMINI) Hint("{model} trong URL được thay bằng tên model.")
+            if (preset.format == ApiFormat.GEMINI) Hint("{model} trong URL là tên model.")
             if (url.trim().startsWith("http://") && !isLocal(url)) {
-                Hint("Địa chỉ http:// không mã hoá: API key có thể bị lộ trên mạng. Chỉ nên dùng cho máy chủ trong mạng nhà.")
+                Hint("http:// không mã hoá, API key có thể bị lộ. Chỉ dùng trong mạng nhà.")
             }
             if (custom) {
                 HaloField(
-                    label = "Headers (mỗi dòng: Tên: giá trị)",
+                    label = "Headers",
                     value = headers,
+                    placeholder = "Tên: giá trị, mỗi dòng một header",
                     onChange = { headers = it; TranslateSettings.setCustomHeaders(context, it) },
                     singleLine = false,
                     mono = true,
@@ -172,13 +171,13 @@ private fun ProviderSection() {
                     mono = true,
                 )
                 HaloField(
-                    label = "Đường dẫn tới bản dịch trong phản hồi",
+                    label = "Đường dẫn bản dịch",
                     value = path,
                     onChange = { path = it; TranslateSettings.setCustomPath(context, it.trim()) },
                     placeholder = Providers.CUSTOM_PATH,
                     mono = true,
                 )
-                CustomGuide { t ->
+                CustomGuide(headers to body) { t ->
                     headers = t.headers
                     body = t.body
                     path = t.path
@@ -236,7 +235,7 @@ private fun isLocal(url: String): Boolean {
  * and the system prompt itself.
  */
 @Composable
-private fun CustomGuide(onTemplate: (com.ctsfast.translate.CustomTemplate) -> Unit) {
+private fun CustomGuide(current: Pair<String, String>, onTemplate: (com.ctsfast.translate.CustomTemplate) -> Unit) {
     val c = Halo.colors
     var showSystem by remember { mutableStateOf(false) }
     var open by remember { mutableStateOf(false) }
@@ -256,7 +255,7 @@ private fun CustomGuide(onTemplate: (com.ctsfast.translate.CustomTemplate) -> Un
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("Hướng dẫn tuỳ chỉnh", style = MaterialTheme.typography.titleSmall, color = c.ink)
-                if (!open) Text("Mẫu có sẵn, các biến dùng được, cách viết đường dẫn", style = MaterialTheme.typography.bodySmall, color = c.ink2)
+                if (!open) Text("Mẫu có sẵn, biến, kết quả", style = MaterialTheme.typography.bodySmall, color = c.ink2)
             }
             Icon(
                 painterResource(R.drawable.ic_halo_chevron),
@@ -265,87 +264,133 @@ private fun CustomGuide(onTemplate: (com.ctsfast.translate.CustomTemplate) -> Un
                 modifier = Modifier.size(20.dp).rotate(if (open) 270f else 90f),
             )
         }
-        if (open) GuideBody(onTemplate, mono, showSystem) { showSystem = it }
+        if (open) GuideBody(onTemplate, current, mono, showSystem) { showSystem = it }
     }
 }
 
 @Composable
 private fun GuideBody(
     onTemplate: (com.ctsfast.translate.CustomTemplate) -> Unit,
+    current: Pair<String, String>,
     mono: androidx.compose.ui.text.TextStyle,
     showSystem: Boolean,
     onShowSystem: (Boolean) -> Unit,
 ) {
     val c = Halo.colors
     Column(
-        Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text("Dùng mẫu có sẵn (điền headers, body, đường dẫn):", style = MaterialTheme.typography.bodyMedium, color = c.ink2)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Providers.CUSTOM_TEMPLATES.forEach { t -> ChoiceChip(t.name, false) { onTemplate(t) } }
-        }
-        Text("Biến app thay vào khi gửi", style = MaterialTheme.typography.labelLarge, color = c.ink)
-        GuideVariable("{{api_key}}", "URL · headers · body", "API key ở ô trên.", mono)
-        GuideVariable("{{model}}", "URL · headers · body", "Tên model ở ô trên, ví dụ deepseek-chat.", mono)
-        GuideVariable(
-            "{{system}}", "body",
-            "Câu lệnh hệ thống: hướng dẫn dịch câu (kèm ngữ cảnh đã chọn ở bảng Dịch câu) cộng quy tắc trả về mảng JSON cố định (xem nguyên văn bên dưới).", mono,
-        )
-        GuideVariable(
-            "{{prompt}}", "body",
-            "Tin nhắn gửi cho AI: câu cần dịch, viết trong một mảng JSON, ví dụ [\"Shop ơi, bao giờ giao hàng?\"], " +
-                "rồi tới một câu yêu cầu dịch sang ngôn ngữ đích. App tự thêm câu này vì có nó ở cuối thì AI ít khi trả lại nguyên chữ gốc.", mono,
-        )
-        Text(
-            "Trong body, đặt biến KHÔNG có ngoặc kép, ví dụ \"content\": {{prompt}}: app tự thêm ngoặc kép và xử lý ký tự " +
-                "đặc biệt, nên body luôn là JSON hợp lệ. Trong URL và headers, biến được thay thẳng bằng giá trị.",
-            style = MaterialTheme.typography.bodySmall, color = c.ink2,
-        )
-        Text("Đường dẫn tới bản dịch", style = MaterialTheme.typography.labelLarge, color = c.ink)
-        Text(
-            "Chỉ chỗ chứa câu trả lời của AI trong JSON phản hồi: dấu chấm để vào một khoá, [số] để chọn phần tử của mảng " +
-                "(đếm từ 0).",
-            style = MaterialTheme.typography.bodySmall, color = c.ink2,
-        )
-        listOf(
-            "OpenAI, DeepSeek, Groq, LM Studio…" to "choices[0].message.content",
-            "Gemini" to "candidates[0].content.parts[0].text",
-            "Claude" to "content[0].text",
-            "Ollama (/api/chat)" to "message.content",
-        ).forEach { (api, example) ->
-            Column {
-                Text(api, style = MaterialTheme.typography.labelSmall, color = c.ink2)
-                Text(example, style = mono, color = c.ink)
+        GuideBlock("Mẫu có sẵn") {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Providers.CUSTOM_TEMPLATES.forEach { t ->
+                    val (icon, tinted) = templateIcon(t.name)
+                    IconChip(t.name, icon, tinted, selected = t.headers == current.first && t.body == current.second) { onTemplate(t) }
+                }
             }
         }
-        Text("AI cần trả về", style = MaterialTheme.typography.labelLarge, color = c.ink)
-        Text(
-            "Ở chỗ đường dẫn trỏ tới: một mảng JSON có một chuỗi là bản dịch, ví dụ " +
-                "[\"老板，什么时候发货？\"]. Câu lệnh hệ thống đã yêu cầu sẵn điều này; app tự bỏ khối ```json hay câu " +
-                "dẫn thừa nếu có. Có thể thêm Content-Type riêng trong headers, mặc định là application/json.",
-            style = MaterialTheme.typography.bodySmall, color = c.ink2,
-        )
-        TextButton(onClick = { onShowSystem(!showSystem) }, contentPadding = PaddingValues(0.dp)) {
-            Text(if (showSystem) "Ẩn câu lệnh hệ thống" else "Xem câu lệnh hệ thống ({{system}})")
+        GuideBlock("Biến · app tự thay khi gửi") {
+            listOf(
+                "{{api_key}}" to "API key",
+                "{{model}}" to "Model",
+                "{{system}}" to "Lệnh dịch",
+                "{{prompt}}" to "Câu cần dịch",
+            ).forEach { (name, what) -> GuideRow(name, what, mono) }
+            Text("Trong body không thêm ngoặc kép: \"content\": {{prompt}}", style = MaterialTheme.typography.bodySmall, color = c.ink2)
         }
-        if (showSystem) {
-            val context = LocalContext.current
-            Text(TranslateEngine.systemPrompt(TranslateSettings.textTarget(context), TextTranslate.instructions("")), style = mono, color = c.ink)
+        GuideBlock("AI trả về") {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("[\"cả câu đã dịch\"]", style = mono, color = c.ink)
+                Text("mảng có 1 chuỗi", style = MaterialTheme.typography.bodySmall, color = c.ink2)
+            }
+            // Plain text, not a TextButton: its pressed/focused pill hugs the words with no padding.
+            Text(
+                if (showSystem) "Ẩn lệnh dịch" else "Xem lệnh dịch",
+                style = MaterialTheme.typography.labelLarge,
+                color = c.accent,
+                modifier = Modifier
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        role = Role.Button,
+                    ) { onShowSystem(!showSystem) }
+                    .padding(vertical = 8.dp),
+            )
+            if (showSystem) {
+                val context = LocalContext.current
+                Text(TranslateEngine.systemPrompt(TranslateSettings.textTarget(context), TextTranslate.instructions("")), style = mono, color = c.ink)
+            }
         }
     }
 }
 
-/** One variable of the custom request: its name, where it can go, what it becomes. */
+/** A titled part of the guide. */
 @Composable
-private fun GuideVariable(name: String, where: String, what: String, mono: androidx.compose.ui.text.TextStyle) {
+private fun GuideBlock(title: String, content: @Composable () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title, style = MaterialTheme.typography.labelLarge, color = Halo.colors.ink)
+        content()
+    }
+}
+
+/** One variable: its name in a small code pill, then what it becomes. */
+@Composable
+private fun GuideRow(name: String, what: String, mono: androidx.compose.ui.text.TextStyle) {
     val c = Halo.colors
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(name, style = mono.copy(fontWeight = FontWeight.SemiBold), color = c.accent)
-            Text(where, style = MaterialTheme.typography.labelSmall, color = c.ink2)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            name,
+            style = mono.copy(fontWeight = FontWeight.SemiBold),
+            color = c.accent,
+            modifier = Modifier
+                .width(104.dp)
+                .padding(end = 8.dp),
+        )
+        Text(what, style = MaterialTheme.typography.bodyMedium, color = c.ink)
+    }
+}
+
+/** A template's logo; one-colour ones are tinted. */
+private fun templateIcon(name: String): Pair<Int, Boolean> = when {
+    name.startsWith("OpenAI") -> R.drawable.ic_provider_openai to true
+    name.startsWith("Gemini") -> R.drawable.ic_provider_gemini to false
+    name.startsWith("Claude") -> R.drawable.ic_provider_claude to false
+    name.startsWith("Ollama") -> R.drawable.ic_provider_ollama to true
+    else -> R.drawable.ic_halo_sliders to true
+}
+
+/** A pill with a logo: [ChoiceChip] with an icon before the label. */
+@Composable
+private fun IconChip(label: String, icon: Int, tinted: Boolean, selected: Boolean, onClick: () -> Unit) {
+    val c = Halo.colors
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        color = if (selected) c.accentSoft else c.surface,
+        border = BorderStroke(1.dp, if (selected) c.accent else c.line),
+        modifier = Modifier.semantics {
+            role = Role.RadioButton
+            this.selected = selected
+        },
+    ) {
+        Row(
+            Modifier.padding(start = 12.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                painterResource(icon),
+                contentDescription = null,
+                tint = if (tinted) (if (selected) c.accent else c.ink) else Color.Unspecified,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (selected) c.accent else c.ink,
+            )
         }
-        Text(what, style = MaterialTheme.typography.bodySmall, color = c.ink2)
     }
 }
 

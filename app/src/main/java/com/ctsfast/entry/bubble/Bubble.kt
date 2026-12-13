@@ -186,7 +186,7 @@ data class BubbleSettings(
          * red, yellow and green towards its tips). Sized, placed and moved like the bubble.
          */
         const val STYLE_SPARK = 2
-        const val DEFAULT_STYLE = STYLE_CIRCLE
+        const val DEFAULT_STYLE = STYLE_SPARK
 
         /** [style] is laid out like the bubble (round window, edge position, squash): all but the edge bar. */
         fun isRound(style: Int): Boolean = style != STYLE_EDGE

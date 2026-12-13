@@ -1,31 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- From icon-app.svg (viewBox 0 0 100 100), scaled 0.62 and centred so the whole magnifier fits the
-     66dp adaptive-icon safe zone. The rotated handle rect was pre-transformed (SVG matrix ->
-     plain coordinates) because VectorDrawable has no matrix transform. -->
+<!-- App icon star: white, the outline of the "Tia sáng" bubble (192-unit square, tips 88 from the
+     centre), scaled so the tips sit 25 units from the centre of the 108 icon. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
     <group
-        android:scaleX="0.62"
-        android:scaleY="0.62"
-        android:translateX="23"
-        android:translateY="23">
+        android:scaleX="0.2841"
+        android:scaleY="0.2841"
+        android:translateX="26.73"
+        android:translateY="26.73">
         <path
-            android:fillColor="#E74339"
-            android:pathData="m42.237,20.749c11.844,0 21.48,9.638 21.48,21.486v-0.88h10.731c-0.46,-17.074 -14.256,-30.871 -31.332,-31.332v10.726z" />
-        <path
-            android:fillColor="#4489F1"
-            android:pathData="M90.013,82.397L82.411,89.999L56.685,64.273L64.288,56.671Z" />
-        <path
-            android:fillColor="#4489F1"
-            android:pathData="m74.448,41.354h-10.731v0.88c-0.001,11.846 -9.637,21.483 -21.482,21.483h0.88v10.731c17.074,-0.46 30.871,-14.258 31.332,-31.334 0.008,-0.293 0.022,-0.584 0.022,-0.878v-0.002,-0.878h-0.021z" />
-        <path
-            android:fillColor="#38A856"
-            android:pathData="m42.235,63.717c-11.844,-0.001 -21.481,-9.638 -21.482,-21.482v0.878l-0.88,0.002h-9.85c0.462,17.074 14.259,30.87 31.332,31.332 0.293,0.008 0.585,0.022 0.88,0.022h0.002,0.878v-0.022,-10.73z" />
-        <path
-            android:fillColor="#FABC2D"
-            android:pathData="m20.753,43.113v-0.878,-0.002c0,-11.845 9.637,-21.483 21.482,-21.484h0.002,0.878v-10.727,-0.022h-0.88c-0.295,0 -0.587,0.014 -0.88,0.022 -17.075,0.463 -30.871,14.258 -31.333,31.332 -0.008,0.294 -0.022,0.586 -0.022,0.881v0.88h0.022,9.85z" />
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M164.93 86.68c-13.56-5.84-25.42-13.84-35.6-24.01-10.17-10.17-18.18-22.04-24.01-35.6-2.23-5.19-4.04-10.54-5.42-16.02C99.45 9.26 97.85 8 96 8s-3.45 1.26-3.9 3.05c-1.38 5.48-3.18 10.81-5.42 16.02-5.84 13.56-13.84 25.43-24.01 35.6-10.17 10.16-22.04 18.17-35.6 24.01-5.19 2.23-10.54 4.04-16.02 5.42C9.26 92.55 8 94.15 8 96s1.26 3.45 3.05 3.9c5.48 1.38 10.81 3.18 16.02 5.42 13.56 5.84 25.42 13.84 35.6 24.01 10.17 10.17 18.18 22.04 24.01 35.6 2.24 5.2 4.04 10.54 5.42 16.02A4.03 4.03 0 0 0 96 184c1.85 0 3.45-1.26 3.9-3.05 1.38-5.48 3.18-10.81 5.42-16.02 5.84-13.56 13.84-25.42 24.01-35.6 10.17-10.17 22.04-18.18 35.6-24.01 5.2-2.24 10.54-4.04 16.02-5.42A4.03 4.03 0 0 0 184 96c0-1.85-1.26-3.45-3.05-3.9-5.48-1.38-10.81-3.18-16.02-5.42z" />
     </group>
 </vector>
