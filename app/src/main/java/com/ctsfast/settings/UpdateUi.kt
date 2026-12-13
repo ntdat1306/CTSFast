@@ -175,6 +175,10 @@ internal fun UpdateSheet(onClose: () -> Unit) {
                         progress = { fraction },
                         color = c.accent,
                         trackColor = c.surface2,
+                        // Material 3's stop dot at the track's end and the gap before it read as a stray
+                        // fleck of colour here: one plain bar filling up instead.
+                        gapSize = 0.dp,
+                        drawStopIndicator = {},
                         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)),
                     )
                     Text(

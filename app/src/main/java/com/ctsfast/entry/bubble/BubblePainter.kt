@@ -469,19 +469,32 @@ class BubblePainter(context: Context) {
         val half = d / 2f
         val corner = half * cornerPct / 100f
         rect.set(cx - half, cy - half, cx + half, cy + half)
-        // Shadow: the square, blurred, a little below.
-        barShadow.color = if (dark) SPARK_SHADOW_DARK else SPARK_SHADOW
-        barShadow.maskFilter = BlurMaskFilter(0.08f * d, BlurMaskFilter.Blur.NORMAL)
+        // Shadow: the square, blurred, a little below. "Hiệu ứng kính" off: tighter and deeper.
+        barShadow.color = when {
+            glass -> if (dark) SPARK_SHADOW_DARK else SPARK_SHADOW
+            else -> if (dark) SPARK_SOLID_SHADOW_DARK else SPARK_SOLID_SHADOW
+        }
+        barShadow.maskFilter = BlurMaskFilter((if (glass) 0.08f else 0.06f) * d, BlurMaskFilter.Blur.NORMAL)
         canvas.save()
         canvas.translate(0f, 0.04f * d)
         canvas.drawRoundRect(rect, corner, corner, barShadow)
         canvas.restore()
-        val tile = if (dark) SPARK_TILE_DARK else SPARK_TILE
-        fill.shader = LinearGradient(cx, cy - half, cx, cy + half, tile[0], tile[1], Shader.TileMode.CLAMP)
+        if (glass) {
+            // Glass: a soft white (or dark) top to bottom, a faint edge.
+            val tile = if (dark) SPARK_TILE_DARK else SPARK_TILE
+            fill.shader = LinearGradient(cx, cy - half, cx, cy + half, tile[0], tile[1], Shader.TileMode.CLAMP)
+        } else {
+            // Solid: one flat colour that stands off the screen, a clear edge.
+            fill.shader = null
+            fill.color = if (dark) SPARK_SOLID_DARK else Color.WHITE
+        }
         canvas.drawRoundRect(rect, corner, corner, fill)
         fill.shader = null
-        line.strokeWidth = density * 0.75f
-        line.color = if (dark) SPARK_TILE_EDGE_DARK else SPARK_TILE_EDGE
+        line.strokeWidth = density * (if (glass) 0.75f else 1f)
+        line.color = when {
+            glass -> if (dark) SPARK_TILE_EDGE_DARK else SPARK_TILE_EDGE
+            else -> if (dark) SPARK_SOLID_EDGE_DARK else SPARK_SOLID_EDGE
+        }
         canvas.drawRoundRect(rect, corner, corner, line)
 
         val h = SPARK_SIZE * d
@@ -1266,6 +1279,12 @@ class BubblePainter(context: Context) {
         /** The star in Google's colours: top red, left yellow, bottom green, the rest (and right) blue. */
         private val SPARK_GOOGLE = intArrayOf(0xFFFF4641.toInt(), 0xFFFFD314.toInt(), 0xFF00B95C.toInt(), 0xFF3186FF.toInt())
         private const val SPARK_SHADOW = 0x33182040
+        /** The star's square with "Hiệu ứng kính" off: solid, with a clearer edge and a deeper shadow. */
+        private const val SPARK_SOLID_DARK = 0xFF2E3038.toInt()
+        private const val SPARK_SOLID_EDGE = 0x2E1A1C28
+        private const val SPARK_SOLID_EDGE_DARK = 0x4DFFFFFF
+        private const val SPARK_SOLID_SHADOW = 0x59182040
+        private const val SPARK_SOLID_SHADOW_DARK = 0x99000000.toInt()
         private const val SPARK_SHADOW_DARK = 0x66000000
         private const val SPARK_OUTLINE = 0x40707894
         private val SILVER_RING = intArrayOf(0xFFC3C9E6.toInt(), 0xFF9AA3CF.toInt(), 0xFF7C86BD.toInt())
