@@ -355,10 +355,10 @@ private fun BubbleLook(sizeAndPlace: Boolean) {
     var design by remember { mutableIntStateOf(BubbleSettings.load(context).design) }
     var tabDesign by remember { mutableIntStateOf(BubbleSettings.load(context).tabDesign) }
     // The first design of either style is the original, the only one the glass switch applies to.
-    // The star's glass is its square's soft look; off, a solid square.
+    // The star has no glass: it is only its colour.
     val originalDesign = when (style) {
         BubbleSettings.STYLE_CIRCLE -> design == BubbleSettings.DESIGN_ORB
-        BubbleSettings.STYLE_SPARK -> true
+        BubbleSettings.STYLE_SPARK -> false
         else -> tabDesign == BubbleSettings.TAB_GLASS
     }
     fun storedVertical() = prefs.getFloat(BubbleSettings.KEY_Y, BubbleSettings.DEFAULT_Y).coerceIn(0f, 1f) * 100f
@@ -471,8 +471,6 @@ private fun BubbleLook(sizeAndPlace: Boolean) {
                     SwitchRow(
                         title = "Hiệu ứng kính",
                         subtitle = when {
-                            spark && glassOn -> "Nền trắng mờ chuyển nhẹ, bóng mềm"
-                            spark -> "Tắt: nền đặc, viền và bóng rõ hơn cho nút nổi bật"
                             glassOn -> "Nền trong, màu nhoè trong lớp sương, viền sáng"
                             circle -> "Tắt: nền trơn theo giao diện máy, ngôi sao mang màu"
                             else -> "Tắt: nền trơn theo giao diện máy, dải màu rõ nét"
