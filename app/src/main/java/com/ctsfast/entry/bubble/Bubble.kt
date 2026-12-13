@@ -21,7 +21,7 @@ data class Blob(val x: Float, val y: Float, val color: Int, val reach: Float)
 
 /** Floating edge button settings. Stored in the same prefs file as [TriggerConfig]. */
 data class BubbleSettings(
-    /** [STYLE_EDGE] slim edge handle or [STYLE_CIRCLE] Messenger-style round bubble. */
+    /** [STYLE_EDGE] slim edge handle, [STYLE_CIRCLE] Messenger-style round bubble, or [STYLE_SPARK] four-point star. */
     val style: Int,
     /** ARGB colour, or [COLOR_SYSTEM] for the system accent colour. Resolve with [resolveColor]. */
     val color: Int,
@@ -71,6 +71,10 @@ data class BubbleSettings(
      * Error messages show either way.
      */
     val showHints: Boolean,
+    /** "Độ bo góc" of the bubble designs: corner radius in % of the half-width (100: round). */
+    val cornerPct: Int = DEFAULT_CORNER,
+    /** "Độ bo góc" of the star's square ([STYLE_SPARK]). */
+    val sparkCornerPct: Int = DEFAULT_SPARK_CORNER,
 ) {
     /** Field-by-field equality (the data class compares [randomPalette] by reference). */
     fun sameAs(other: BubbleSettings): Boolean =
@@ -93,6 +97,9 @@ data class BubbleSettings(
         const val KEY_GRADIENT = "bubble_gradient"
         const val KEY_GLASS = "bubble_glass"
         const val KEY_HALO = "bubble_halo"
+        /** "Độ bo góc" of the bubble designs, and of the star's square ([STYLE_SPARK]), each its own. */
+        const val KEY_CORNER = "bubble_corner_pct"
+        const val KEY_SPARK_CORNER = "bubble_spark_corner_pct"
         const val KEY_RANDOM_PALETTE = "bubble_random_palette"
         const val KEY_LONG_PRESS = "bubble_long_press"
         const val KEY_TAP_ACTION = "bubble_tap_action"
@@ -174,7 +181,15 @@ data class BubbleSettings(
 
         const val STYLE_EDGE = 0
         const val STYLE_CIRCLE = 1
+        /**
+         * "Tia sáng": a four-point star with concave sides, in the button's colour (Google: blue with
+         * red, yellow and green towards its tips). Sized, placed and moved like the bubble.
+         */
+        const val STYLE_SPARK = 2
         const val DEFAULT_STYLE = STYLE_CIRCLE
+
+        /** [style] is laid out like the bubble (round window, edge position, squash): all but the edge bar. */
+        fun isRound(style: Int): Boolean = style != STYLE_EDGE
 
         /** Sentinel (fully transparent, never a real choice) meaning "follow the system accent". */
         const val COLOR_SYSTEM = 0
@@ -422,6 +437,13 @@ data class BubbleSettings(
         const val DEFAULT_GRADIENT = true
         const val DEFAULT_GLASS = true
         const val DEFAULT_HALO = true
+        /** % of the half-width: 100 a circle (the bubble), 55 the star's app-icon square. */
+        const val DEFAULT_CORNER = 100
+        const val DEFAULT_SPARK_CORNER = 55
+        val CORNER_RANGE = 0..100
+
+        /** "Độ bo góc" of [s]'s style. */
+        fun cornerFor(s: BubbleSettings): Int = if (s.style == STYLE_SPARK) s.sparkCornerPct else s.cornerPct
 
         /** 140% of the 56 dp orb is about the old 180% of 44 dp; larger saved values load clamped. */
         val SIZE_RANGE = 60..140
@@ -451,7 +473,7 @@ data class BubbleSettings(
             KEY_STYLE, KEY_COLOR, KEY_SIDE, KEY_Y, KEY_SIZE, KEY_OPACITY, KEY_HIDE_CAPTURE, KEY_RESTORE_MS,
             KEY_RESTORE_ON_CTS_CLOSE, KEY_EDGE_HIDE, KEY_DRAG_DISMISS,
             KEY_GRADIENT, KEY_GLASS, KEY_HALO, KEY_RANDOM_PALETTE, KEY_LONG_PRESS, KEY_TAP_ACTION, KEY_DOUBLE_TAP, KEY_DESIGN,
-            KEY_TAB_DESIGN, KEY_SHOW_HINTS,
+            KEY_TAB_DESIGN, KEY_SHOW_HINTS, KEY_CORNER, KEY_SPARK_CORNER,
         )
 
         /** [showHints] alone, for the toasts shown outside the running button. */
@@ -461,7 +483,7 @@ data class BubbleSettings(
         fun load(context: Context): BubbleSettings {
             val p = TriggerConfig.prefs(context)
             return BubbleSettings(
-                style = p.getInt(KEY_STYLE, DEFAULT_STYLE).takeIf { it == STYLE_EDGE || it == STYLE_CIRCLE } ?: DEFAULT_STYLE,
+                style = p.getInt(KEY_STYLE, DEFAULT_STYLE).takeIf { it == STYLE_EDGE || it == STYLE_CIRCLE || it == STYLE_SPARK } ?: DEFAULT_STYLE,
                 color = colorChoice(p),
                 side = p.getInt(KEY_SIDE, DEFAULT_SIDE),
                 yFraction = p.getFloat(KEY_Y, DEFAULT_Y).coerceIn(0f, 1f),
@@ -473,7 +495,8 @@ data class BubbleSettings(
                 startOnBoot = p.getBoolean(KEY_START_ON_BOOT, DEFAULT_START_ON_BOOT),
                 edgeHidePct = p.getInt(KEY_EDGE_HIDE, DEFAULT_EDGE_HIDE).coerceIn(EDGE_HIDE_RANGE),
                 dragToDismiss = p.getBoolean(KEY_DRAG_DISMISS, DEFAULT_DRAG_DISMISS),
-                gradient = p.getBoolean(KEY_GRADIENT, DEFAULT_GRADIENT),
+                // "Màu chuyển" is no longer a setting (1.40): the colour is always a gradient, whatever was saved.
+                gradient = DEFAULT_GRADIENT,
                 glass = p.getBoolean(KEY_GLASS, DEFAULT_GLASS),
                 halo = p.getBoolean(KEY_HALO, DEFAULT_HALO),
                 randomPalette = decodePalette(p.getString(KEY_RANDOM_PALETTE, null)) ?: AURORA_LINEAR,
@@ -484,6 +507,8 @@ data class BubbleSettings(
                 tabDesign = p.getInt(KEY_TAB_DESIGN, DEFAULT_TAB_DESIGN)
                     .takeIf { d -> TAB_DESIGNS.any { it.first == d } } ?: DEFAULT_TAB_DESIGN,
                 showHints = showHints(context),
+                cornerPct = p.getInt(KEY_CORNER, DEFAULT_CORNER).coerceIn(CORNER_RANGE),
+                sparkCornerPct = p.getInt(KEY_SPARK_CORNER, DEFAULT_SPARK_CORNER).coerceIn(CORNER_RANGE),
             )
         }
     }

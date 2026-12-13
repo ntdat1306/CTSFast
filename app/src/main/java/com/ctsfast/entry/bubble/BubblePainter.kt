@@ -4,6 +4,8 @@ package com.ctsfast.entry.bubble
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.BitmapShader
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
@@ -15,6 +17,8 @@ import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.SweepGradient
+import androidx.core.graphics.PathParser
+import com.ctsfast.R
 import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.max
@@ -417,6 +421,162 @@ class BubblePainter(context: Context) {
         }
     }
 
+    /** "Độ bo góc": the shell's corner radius in % of its half-width (100: a circle, 0: a square). */
+    private var cornerPct = BubbleSettings.DEFAULT_CORNER
+    private val shellRect = RectF()
+
+    /** Sets "Độ bo góc" ([BubbleSettings.cornerFor]); returns whether it changed. */
+    fun setCorner(pct: Int): Boolean {
+        val v = pct.coerceIn(BubbleSettings.CORNER_RANGE)
+        if (v == cornerPct) return false
+        cornerPct = v
+        return true
+    }
+
+    /**
+     * The background of a round button, [r] from ([cx], [cy]) to each side, drawn with [paint]: a
+     * square with corners of [cornerPct] (a circle at 100%). [inset] moves the edge in (out if negative)
+     * keeping it parallel, for the rim and the hairline.
+     */
+    private fun drawShell(canvas: Canvas, cx: Float, cy: Float, r: Float, paint: Paint, inset: Float = 0f) {
+        val k = shellBounds(cx, cy, r, inset)
+        canvas.drawRoundRect(shellRect, k, k, paint)
+    }
+
+    /** Adds the [drawShell] outline to [p]. */
+    private fun addShell(p: Path, cx: Float, cy: Float, r: Float) {
+        val k = shellBounds(cx, cy, r, 0f)
+        p.addRoundRect(shellRect, k, k, Path.Direction.CW)
+    }
+
+    /** Sets [shellRect] and returns the corner radius. */
+    private fun shellBounds(cx: Float, cy: Float, r: Float, inset: Float): Float {
+        val e = r - inset
+        shellRect.set(cx - e, cy - e, cx + e, cy + e)
+        return (r * cornerPct / 100f - inset).coerceIn(0f, e)
+    }
+
+    // ---- Star style ("Tia sáng") ------------------------------------------------------------------
+
+    /**
+     * The [BubbleSettings.STYLE_SPARK] button, [d] wide, centred on ([cx], [cy]), like an app icon: a
+     * rounded square (white, top to bottom a touch greyer; dark grey on the dark theme) with a soft
+     * shadow, and on it the star: four points joined by circular arcs that curve in towards the
+     * centre, filled with the button's colour (Google: blue, with red, yellow and green rising from
+     * the top, left and bottom tips). Trắng sữa's star also gets a faint outline.
+     */
+    fun drawSpark(canvas: Canvas, cx: Float, cy: Float, d: Float) {
+        val half = d / 2f
+        val corner = half * cornerPct / 100f
+        rect.set(cx - half, cy - half, cx + half, cy + half)
+        // Shadow: the square, blurred, a little below.
+        barShadow.color = if (dark) SPARK_SHADOW_DARK else SPARK_SHADOW
+        barShadow.maskFilter = BlurMaskFilter(0.08f * d, BlurMaskFilter.Blur.NORMAL)
+        canvas.save()
+        canvas.translate(0f, 0.04f * d)
+        canvas.drawRoundRect(rect, corner, corner, barShadow)
+        canvas.restore()
+        val tile = if (dark) SPARK_TILE_DARK else SPARK_TILE
+        fill.shader = LinearGradient(cx, cy - half, cx, cy + half, tile[0], tile[1], Shader.TileMode.CLAMP)
+        canvas.drawRoundRect(rect, corner, corner, fill)
+        fill.shader = null
+        line.strokeWidth = density * 0.75f
+        line.color = if (dark) SPARK_TILE_EDGE_DARK else SPARK_TILE_EDGE
+        canvas.drawRoundRect(rect, corner, corner, line)
+
+        val h = SPARK_SIZE * d
+        sparkPath(cx, cy, h)
+
+        layer.shader = null
+        val tips = sparkTips()
+        if (tips == null) {
+            layer.color = main
+            layer.shader = when (gradient) {
+                BubbleSettings.GRADIENT_SHADE -> BubbleSettings.shadeColors(main).let {
+                    LinearGradient(cx - h, cy - h, cx + h, cy + h, it[0], it[1], Shader.TileMode.CLAMP)
+                }
+                else -> null
+            }
+            canvas.drawPath(path, layer)
+        } else {
+            val (top, left, bottom, right) = tips
+            layer.color = OPAQUE
+            if (gradient == BubbleSettings.GRADIENT_GOOGLE_BLOCKS || gradient == BubbleSettings.GRADIENT_QUAD_BLOCKS) {
+                // Gradient off: four hard quarters, one per tip (sweep starts at 3 o'clock, clockwise).
+                layer.shader = SweepGradient(
+                    cx, cy,
+                    intArrayOf(right, right, bottom, bottom, left, left, top, top, right, right),
+                    BubbleSettings.GOOGLE_SEGMENT_STOPS,
+                )
+                canvas.drawPath(path, layer)
+            } else if (gradient == BubbleSettings.GRADIENT_GOOGLE && sparkColours != null) {
+                // Google: the logo's own colours, an image placed under the star as in the logo.
+                val bitmap = sparkColours!!
+                val shader = BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+                sparkMatrix(cx, cy, h)
+                matrix.preTranslate(SPARK_IMAGE_X, SPARK_IMAGE_Y)
+                shader.setLocalMatrix(matrix)
+                layer.shader = shader
+                layer.isFilterBitmap = true
+                canvas.drawPath(path, layer)
+            } else {
+                // Gradient on: the right tip's colour everywhere, the others rising from their tips.
+                layer.shader = null
+                layer.color = right
+                canvas.drawPath(path, layer)
+                canvas.save()
+                canvas.clipPath(path)
+                for ((color, x, y) in listOf(Triple(top, -0.2f, -0.85f), Triple(left, -0.95f, 0.05f), Triple(bottom, -0.15f, 0.9f))) {
+                    layer.color = OPAQUE
+                    layer.shader = RadialGradient(
+                        cx + x * h, cy + y * h, SPARK_BLOB_REACH * h,
+                        intArrayOf(color, withAlpha(color, 0x99), withAlpha(color, 0)), floatArrayOf(0f, 0.45f, 1f),
+                        Shader.TileMode.CLAMP,
+                    )
+                    canvas.drawPaint(layer)
+                }
+                canvas.restore()
+            }
+        }
+        layer.shader = null
+        if (lightFill) {
+            stroke.maskFilter = null
+            stroke.strokeWidth = 1f * density
+            stroke.color = SPARK_OUTLINE
+            canvas.drawPath(path, stroke)
+        }
+    }
+
+    /** The star's tip colours (top, left, bottom, right), or null when it takes one colour ([main]). */
+    private fun sparkTips(): IntArray? = when (gradient) {
+        BubbleSettings.GRADIENT_GOOGLE, BubbleSettings.GRADIENT_GOOGLE_BLOCKS -> SPARK_GOOGLE
+        BubbleSettings.GRADIENT_QUAD, BubbleSettings.GRADIENT_QUAD_BLOCKS -> intArrayOf(quad[0], quad[1], quad[2], quad[3])
+        else -> null
+    }
+
+    /** The star's outline on its 192-unit square (tips 8 and 184, centre 96), parsed once. */
+    private val sparkOutline: Path by lazy { PathParser.createPathFromPathData(SPARK_PATH) }
+
+    /** Google's colours for the star, a soft blurred image, decoded once; null if it cannot be. */
+    private val sparkColours: Bitmap? by lazy {
+        runCatching { BitmapFactory.decodeResource(resources, R.drawable.spark_google) }.getOrNull()
+    }
+
+    /** Maps the 192-unit square of [SPARK_PATH] onto the star with tips [h] from ([cx], [cy]). */
+    private fun sparkMatrix(cx: Float, cy: Float, h: Float) {
+        val k = h / SPARK_TIP
+        matrix.setTranslate(-SPARK_CENTRE, -SPARK_CENTRE)
+        matrix.postScale(k, k)
+        matrix.postTranslate(cx, cy)
+    }
+
+    /** Sets [path] to the star: tips [h] from ([cx], [cy]) up, right, down and left, rounded. */
+    private fun sparkPath(cx: Float, cy: Float, h: Float) {
+        sparkMatrix(cx, cy, h)
+        path.set(sparkOutline)
+        path.transform(matrix)
+    }
+
     // ---- Round style -----------------------------------------------------------------------------
 
     /**
@@ -452,13 +612,13 @@ class BubblePainter(context: Context) {
         }
         val clamp = Shader.TileMode.CLAMP
         path.reset()
-        path.addCircle(cx, cy, r, Path.Direction.CW)
+        addShell(path, cx, cy, r)
 
         // The system's dark theme turns the milk shell into dark glass: the same layers, with the
         // frost dark instead of milky and the light effects toned down so they don't glare.
         fill.shader = null
         fill.color = shell
-        canvas.drawCircle(cx, cy, r, fill)
+        drawShell(canvas, cx, cy, r, fill)
 
         val save = canvas.save()
         canvas.clipPath(path)
@@ -507,10 +667,10 @@ class BubblePainter(context: Context) {
         val px = max(1f, density * d / (BubbleSettings.CIRCLE_DIAMETER_DP * density))
         line.strokeWidth = px
         line.color = material.rim
-        canvas.drawCircle(cx, cy, r - px / 2f, line)
+        drawShell(canvas, cx, cy, r, line, inset = px / 2f)
         line.strokeWidth = 0.5f * px
         line.color = material.hairline
-        canvas.drawCircle(cx, cy, r + 0.25f * px, line)
+        drawShell(canvas, cx, cy, r, line, inset = -0.25f * px)
 
         drawSparkle(canvas, cx, cy, d)
     }
@@ -729,10 +889,10 @@ class BubblePainter(context: Context) {
     private fun drawPlainBubble(canvas: Canvas, cx: Float, cy: Float, r: Float) {
         fill.shader = null
         fill.color = shell
-        canvas.drawCircle(cx, cy, r, fill)
+        drawShell(canvas, cx, cy, r, fill)
         line.color = material.hairline
         line.strokeWidth = density * 0.5f
-        canvas.drawCircle(cx, cy, r, line)
+        drawShell(canvas, cx, cy, r, line)
     }
 
     /** [color] mixed 45% towards white, opaque: a dark colour made readable on the dark plain bubble. */
@@ -861,10 +1021,10 @@ class BubblePainter(context: Context) {
         line.shader = null
         line.strokeWidth = px
         line.color = rim
-        canvas.drawCircle(cx, cy, r - px / 2f, line)
+        drawShell(canvas, cx, cy, r, line, inset = px / 2f)
         line.strokeWidth = 0.5f * px
         line.color = material.hairline
-        canvas.drawCircle(cx, cy, r + 0.25f * px, line)
+        drawShell(canvas, cx, cy, r, line, inset = -0.25f * px)
     }
 
     /**
@@ -884,17 +1044,17 @@ class BubblePainter(context: Context) {
 
         fill.shader = null
         fill.color = shell
-        canvas.drawCircle(cx, cy, r, fill)
+        drawShell(canvas, cx, cy, r, fill)
         val save = canvas.save()
         path.reset()
-        path.addCircle(cx, cy, r, Path.Direction.CW)
+        addShell(path, cx, cy, r)
         canvas.clipPath(path)
         // A faint wash of the colour in the middle, as if the ring lit it.
         layer.shader = RadialGradient(
             cx, cy, 0.36f * d,
             intArrayOf(withAlpha(t[0], if (dark) 0x2E else 0x24), withAlpha(t[0], 0)), null, clamp,
         )
-        canvas.drawCircle(cx, cy, r, layer)
+        drawShell(canvas, cx, cy, r, layer)
         layer.shader = null
 
         val ringR = 0.325f * d
@@ -947,7 +1107,7 @@ class BubblePainter(context: Context) {
         // The raised disc.
         layer.color = Color.BLACK
         layer.shader = LinearGradient(cx - 0.5f * r, cy - 0.5f * r, cx + 0.6f * r, cy + 0.6f * r, lit, shade, clamp)
-        canvas.drawCircle(cx, cy, r, layer)
+        drawShell(canvas, cx, cy, r, layer)
         drawGlassEdge(canvas, cx, cy, r, d, if (dark) 0x33FFFFFF else 0xE6FFFFFF.toInt())
 
         // The well, lit the other way round: shaded at the top left, lit at the bottom right.
@@ -1084,6 +1244,30 @@ class BubblePainter(context: Context) {
         /** Trắng sữa's ring on the milk shell ("Vòng sáng", light theme), where the pearl would not show. */
         /** "Đĩa lõm"'s shading on the light theme: a cool lavender grey, never a flat black. */
         private const val DISH_SHADE = 0xFF8A90A8.toInt()
+        /** The star's sides: arcs of this many tip distances in radius (larger: straighter, fuller star). */
+        /**
+         * The star's outline (the Gemini logo's), on a 192-unit square: centre at 96, tips 88 from it.
+         * Its Google colours are [R.drawable.spark_google], placed at ([SPARK_IMAGE_X], [SPARK_IMAGE_Y]).
+         */
+        private const val SPARK_PATH = "M164.93 86.68c-13.56-5.84-25.42-13.84-35.6-24.01-10.17-10.17-18.18-22.04-24.01-35.6-2.23-5.19-4.04-10.54-5.42-16.02C99.45 9.26 97.85 8 96 8s-3.45 1.26-3.9 3.05c-1.38 5.48-3.18 10.81-5.42 16.02-5.84 13.56-13.84 25.43-24.01 35.6-10.17 10.16-22.04 18.17-35.6 24.01-5.19 2.23-10.54 4.04-16.02 5.42C9.26 92.55 8 94.15 8 96s1.26 3.45 3.05 3.9c5.48 1.38 10.81 3.18 16.02 5.42 13.56 5.84 25.42 13.84 35.6 24.01 10.17 10.17 18.18 22.04 24.01 35.6 2.24 5.2 4.04 10.54 5.42 16.02A4.03 4.03 0 0 0 96 184c1.85 0 3.45-1.26 3.9-3.05 1.38-5.48 3.18-10.81 5.42-16.02 5.84-13.56 13.84-25.42 24.01-35.6 10.17-10.17 22.04-18.18 35.6-24.01 5.2-2.24 10.54-4.04 16.02-5.42A4.03 4.03 0 0 0 184 96c0-1.85-1.26-3.45-3.05-3.9-5.48-1.38-10.81-3.18-16.02-5.42z"
+        private const val SPARK_CENTRE = 96f
+        private const val SPARK_TIP = 88f
+        private const val SPARK_IMAGE_X = -187.2f
+        private const val SPARK_IMAGE_Y = -95.81f
+        /** The star's tips from its centre, in button widths (the square's corners: "Độ bo góc"). */
+        private const val SPARK_SIZE = 0.38f
+        /** The square behind the star, top to bottom, and its hairline edge: light and dark theme. */
+        private val SPARK_TILE = intArrayOf(0xFFFFFFFF.toInt(), 0xFFEFEFF2.toInt())
+        private val SPARK_TILE_DARK = intArrayOf(0xFF34363D.toInt(), 0xFF26282E.toInt())
+        private const val SPARK_TILE_EDGE = 0x1A1A1C28
+        private const val SPARK_TILE_EDGE_DARK = 0x33FFFFFF
+        /** How far the tip colours reach, in tip distances (they rise from a little left of the top and bottom tips, and the left tip, like the logo). */
+        private const val SPARK_BLOB_REACH = 0.9f
+        /** The star in Google's colours: top red, left yellow, bottom green, the rest (and right) blue. */
+        private val SPARK_GOOGLE = intArrayOf(0xFFFF4641.toInt(), 0xFFFFD314.toInt(), 0xFF00B95C.toInt(), 0xFF3186FF.toInt())
+        private const val SPARK_SHADOW = 0x33182040
+        private const val SPARK_SHADOW_DARK = 0x66000000
+        private const val SPARK_OUTLINE = 0x40707894
         private val SILVER_RING = intArrayOf(0xFFC3C9E6.toInt(), 0xFF9AA3CF.toInt(), 0xFF7C86BD.toInt())
     }
 }

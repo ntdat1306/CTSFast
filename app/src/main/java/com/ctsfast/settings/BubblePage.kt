@@ -127,14 +127,13 @@ private fun BubbleMenu(refreshTick: Int, onNavigate: (SettingsPage?) -> Unit) {
     val context = LocalContext.current
     // Re-read on coming back from a group (navigating bumps the tick).
     val s = remember(refreshTick) { BubbleSettings.load(context) }
-    val circle = s.style == BubbleSettings.STYLE_CIRCLE
-    val form = if (circle) {
-        "Bong bóng · ${designName(s.design, BubbleSettings.DESIGNS)}"
-    } else {
-        "Thanh mép · ${designName(s.tabDesign, BubbleSettings.TAB_DESIGNS)}"
+    val form = when (s.style) {
+        BubbleSettings.STYLE_CIRCLE -> "Bong bóng · ${designName(s.design, BubbleSettings.DESIGNS)}"
+        BubbleSettings.STYLE_SPARK -> "Tia sáng"
+        else -> "Thanh mép · ${designName(s.tabDesign, BubbleSettings.TAB_DESIGNS)}"
     }
     val place = when {
-        !circle -> "sát mép"
+        !BubbleSettings.isRound(s.style) -> "sát mép"
         s.edgeHidePct > 0 -> "ẩn vào mép"
         s.edgeHidePct < 0 -> "cách mép"
         else -> "bám mép"
@@ -265,8 +264,11 @@ internal fun Orb(size: Dp, settings: BubbleSettings, modifier: Modifier = Modifi
     Box(modifier.size(size), contentAlignment = Alignment.Center) {
         Canvas(Modifier.requiredSize(size * reach).alpha(alpha)) {
             painter.setColors(fill, gradient, core, settings.glass, settings.randomPalette)
+            painter.setCorner(BubbleSettings.cornerFor(settings))
             val d = this.size.minDimension / reach
-            drawIntoCanvas { drawOrb(painter, it.nativeCanvas, center.x, center.y, d, settings.halo, settings.design) }
+            drawIntoCanvas {
+                drawOrb(painter, it.nativeCanvas, center.x, center.y, d, settings.halo, settings.design, settings.style == BubbleSettings.STYLE_SPARK)
+            }
         }
     }
 }
@@ -277,7 +279,12 @@ internal fun Orb(size: Dp, settings: BubbleSettings, modifier: Modifier = Modifi
  */
 private fun drawOrb(
     painter: BubblePainter, canvas: NativeCanvas, cx: Float, cy: Float, d: Float, halo: Boolean, design: Int,
+    spark: Boolean = false,
 ) {
+    if (spark) {
+        painter.drawSpark(canvas, cx, cy, d)
+        return
+    }
     if (halo) {
         painter.drawDesignHalo(canvas, cx, cy, d)
         painter.drawBubble(canvas, cx, cy, d, fittedHalo = false, design = design)
@@ -335,16 +342,24 @@ private fun BubbleLook(sizeAndPlace: Boolean) {
                 .coerceIn(BubbleSettings.EDGE_HIDE_RANGE).toFloat()
         )
     }
-    var gradientOn by remember { mutableStateOf(prefs.getBoolean(BubbleSettings.KEY_GRADIENT, BubbleSettings.DEFAULT_GRADIENT)) }
+    var corner by remember {
+        mutableFloatStateOf(prefs.getInt(BubbleSettings.KEY_CORNER, BubbleSettings.DEFAULT_CORNER).toFloat())
+    }
+    var sparkCorner by remember {
+        mutableFloatStateOf(prefs.getInt(BubbleSettings.KEY_SPARK_CORNER, BubbleSettings.DEFAULT_SPARK_CORNER).toFloat())
+    }
+    // Always a gradient: "Màu chuyển" is no longer a setting.
+    val gradientOn = BubbleSettings.DEFAULT_GRADIENT
     var glassOn by remember { mutableStateOf(prefs.getBoolean(BubbleSettings.KEY_GLASS, BubbleSettings.DEFAULT_GLASS)) }
     var haloOn by remember { mutableStateOf(prefs.getBoolean(BubbleSettings.KEY_HALO, BubbleSettings.DEFAULT_HALO)) }
     var design by remember { mutableIntStateOf(BubbleSettings.load(context).design) }
     var tabDesign by remember { mutableIntStateOf(BubbleSettings.load(context).tabDesign) }
     // The first design of either style is the original, the only one the glass switch applies to.
-    val originalDesign = if (style == BubbleSettings.STYLE_CIRCLE) {
-        design == BubbleSettings.DESIGN_ORB
-    } else {
-        tabDesign == BubbleSettings.TAB_GLASS
+    // The star has no glass: it is only its colour.
+    val originalDesign = when (style) {
+        BubbleSettings.STYLE_CIRCLE -> design == BubbleSettings.DESIGN_ORB
+        BubbleSettings.STYLE_SPARK -> false
+        else -> tabDesign == BubbleSettings.TAB_GLASS
     }
     fun storedVertical() = prefs.getFloat(BubbleSettings.KEY_Y, BubbleSettings.DEFAULT_Y).coerceIn(0f, 1f) * 100f
     var vertical by remember { mutableFloatStateOf(storedVertical()) }
@@ -358,12 +373,15 @@ private fun BubbleLook(sizeAndPlace: Boolean) {
     }
     val fill = BubbleSettings.resolveColor(context, colorChoice, randomPalette)
     val circle = style == BubbleSettings.STYLE_CIRCLE
+    val spark = style == BubbleSettings.STYLE_SPARK
+    val round = BubbleSettings.isRound(style)
 
     Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
         BubblePreview(
             style, fill, BubbleSettings.gradientFor(colorChoice, gradientOn),
             BubbleSettings.orbCore(colorChoice, fill, gradientOn, randomPalette), glassOn, haloOn, randomPalette,
             size.roundToInt(), opacity.roundToInt(), edgeHide.roundToInt(), design, tabDesign,
+            (if (spark) sparkCorner else corner).roundToInt(),
         )
 
         if (!sizeAndPlace) {
@@ -371,7 +389,11 @@ private fun BubbleLook(sizeAndPlace: Boolean) {
                 // "Dạng nút", not "Kiểu": the bubble's designs below are "Kiểu 1…3".
                 Overline("Dạng nút")
                 Segmented(
-                    listOf(BubbleSettings.STYLE_CIRCLE to "Bong bóng", BubbleSettings.STYLE_EDGE to "Thanh mép"),
+                    listOf(
+                        BubbleSettings.STYLE_CIRCLE to "Bong bóng",
+                        BubbleSettings.STYLE_SPARK to "Tia sáng",
+                        BubbleSettings.STYLE_EDGE to "Thanh mép",
+                    ),
                     selected = style,
                 ) {
                     style = it
@@ -379,8 +401,8 @@ private fun BubbleLook(sizeAndPlace: Boolean) {
                 }
         }
 
-        // The designs of the chosen style: the bubble's, or the bar's.
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // The designs of the chosen style: the bubble's, or the bar's (the star has only one).
+        if (!spark) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val designs = if (circle) BubbleSettings.DESIGNS else BubbleSettings.TAB_DESIGNS
             val current = if (circle) design else tabDesign
             Overline(
@@ -397,6 +419,7 @@ private fun BubbleLook(sizeAndPlace: Boolean) {
                 core = BubbleSettings.orbCore(colorChoice, fill, gradientOn, randomPalette),
                 glass = glassOn,
                 quad = randomPalette,
+                corner = corner.roundToInt(),
             ) {
                 if (circle) {
                     design = it
@@ -406,6 +429,21 @@ private fun BubbleLook(sizeAndPlace: Boolean) {
                     prefs.edit().putInt(BubbleSettings.KEY_TAB_DESIGN, it).apply()
                 }
             }
+        }
+
+        // "Độ bo góc": the background of the bubble designs, or the star's square, from square to round.
+        if (round && !sizeAndPlace) Section(null) {
+            val value = if (spark) sparkCorner else corner
+            SliderRow(
+                "Độ bo góc",
+                if (value.roundToInt() >= 100) "Tròn" else "${value.roundToInt()}%",
+                value, BubbleSettings.CORNER_RANGE, step = 5f,
+                onChange = {
+                    if (spark) sparkCorner = it else corner = it
+                    prefs.edit().putInt(if (spark) BubbleSettings.KEY_SPARK_CORNER else BubbleSettings.KEY_CORNER, it.roundToInt()).apply()
+                },
+                scaleLabels = listOf("Vuông", "Tròn"),
+            )
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -426,21 +464,10 @@ private fun BubbleLook(sizeAndPlace: Boolean) {
                     colorChoice = it
                 }
             }
-            HaloCard {
-                SwitchRow(
-                    title = "Màu chuyển",
-                    subtitle = "Sáng sang đậm; Google: 4 màu hoà vào nhau",
-                    checked = gradientOn,
-                    onChange = {
-                        gradientOn = it
-                        prefs.edit().putBoolean(BubbleSettings.KEY_GRADIENT, it).apply()
-                    },
-                    padding = RowPadding,
-                )
-                // Both styles share the material: glass (frosted, colour blurred inside) or plain. The
-                // other designs have their own material, so it only shows for each style's Kiểu 1.
+            // Both styles share the material: glass (frosted, colour blurred inside) or plain. The
+            // other designs have their own material, so it only shows for each style's Kiểu 1.
+            if (originalDesign || circle) HaloCard {
                 if (originalDesign) {
-                    GroupDivider()
                     SwitchRow(
                         title = "Hiệu ứng kính",
                         subtitle = when {
@@ -457,7 +484,7 @@ private fun BubbleLook(sizeAndPlace: Boolean) {
                     )
                 }
                 if (circle) {
-                    GroupDivider()
+                    if (originalDesign) GroupDivider()
                     SwitchRow(
                         title = "Quầng sáng",
                         subtitle = if (haloOn) "Quầng theo màu nút toả quanh bong bóng" else "Tắt: chỉ còn bóng xám nhạt dưới nút",
@@ -483,7 +510,7 @@ private fun BubbleLook(sizeAndPlace: Boolean) {
                 },
                 scaleLabels = listOf("${BubbleSettings.SIZE_RANGE.first}%", "${BubbleSettings.SIZE_RANGE.last}%"),
             )
-            if (circle) {
+            if (round) {
                 val edgePos = edgeHide.roundToInt()
                 SliderRow(
                     "Vị trí so với mép",
@@ -632,6 +659,7 @@ private fun DesignPicker(
     core: Array<Blob>,
     glass: Boolean,
     quad: IntArray,
+    corner: Int,
     onPick: (Int) -> Unit,
 ) {
     val context = LocalContext.current
@@ -657,8 +685,8 @@ private fun DesignPicker(
                     // changes): every design brings its own gradients and blurs, and drawing them all
                     // at once on the GPU means compiling many shader programs as the page opens.
                     val dark = Halo.dark
-                    val tile = remember(design, tab, fill, gradient, core.contentHashCode(), glass, quad.contentHashCode(), dark, tilePx) {
-                        designTile(painter, tilePx, tab, design, fill, gradient, core, glass, quad)
+                    val tile = remember(design, tab, fill, gradient, core.contentHashCode(), glass, quad.contentHashCode(), dark, tilePx, corner) {
+                        designTile(painter, tilePx, tab, design, fill, gradient, core, glass, quad, corner)
                     }
                     Image(tile, contentDescription = null, modifier = Modifier.size(TILE_SIZE))
                     Text(
@@ -681,11 +709,12 @@ private val TILE_SIZE = 56.dp
  */
 private fun designTile(
     painter: BubblePainter, px: Int, tab: Boolean, design: Int,
-    fill: Int, gradient: Int, core: Array<Blob>, glass: Boolean, quad: IntArray,
+    fill: Int, gradient: Int, core: Array<Blob>, glass: Boolean, quad: IntArray, corner: Int,
 ): ImageBitmap {
     val bitmap = Bitmap.createBitmap(px.coerceAtLeast(1), px.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
     val canvas = NativeCanvas(bitmap)
     painter.setColors(fill, gradient, core, glass, quad)
+    painter.setCorner(corner)
     val c = px / 2f
     if (tab) {
         val h = px * BubbleSettings.PILL_HEIGHT_DP.toFloat() / BubbleSettings.EDGE_WINDOW_HEIGHT_DP
@@ -706,7 +735,7 @@ private fun designTile(
 @Composable
 private fun BubblePreview(
     style: Int, fillArgb: Int, gradient: Int, core: Array<Blob>, glass: Boolean, halo: Boolean, quad: IntArray,
-    sizePct: Int, opacityPct: Int, edgeHidePct: Int, design: Int, tabDesign: Int,
+    sizePct: Int, opacityPct: Int, edgeHidePct: Int, design: Int, tabDesign: Int, cornerPct: Int,
 ) {
     // The overlay's own painter, so the preview is exactly what the button will look like.
     val context = LocalContext.current
@@ -714,7 +743,7 @@ private fun BubblePreview(
     val measurer = rememberTextMeasurer()
     val c = Halo.colors
     val labelStyle = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, letterSpacing = 0.sp, color = c.ink2)
-    val circle = style == BubbleSettings.STYLE_CIRCLE
+    val circle = BubbleSettings.isRound(style)
     Box(
         Modifier
             .fillMaxWidth()
@@ -744,11 +773,12 @@ private fun BubblePreview(
         }
         Canvas(Modifier.fillMaxWidth().height(232.dp).alpha(opacityPct / 100f)) {
             painter.setColors(fillArgb, gradient, core, glass, quad)
+            painter.setCorner(cornerPct)
             val y = size.height * PREVIEW_CENTER
             drawIntoCanvas { cv ->
                 if (circle) {
                     val d = BubbleSettings.CIRCLE_DIAMETER_DP.dp.toPx() * scale
-                    drawOrb(painter, cv.nativeCanvas, size.width - circleInset(density), y, d, halo, design)
+                    drawOrb(painter, cv.nativeCanvas, size.width - circleInset(density), y, d, halo, design, style == BubbleSettings.STYLE_SPARK)
                 } else {
                     val w = BubbleSettings.PILL_WIDTH_DP.dp.toPx() * scale
                     val h = BubbleSettings.PILL_HEIGHT_DP.dp.toPx() * scale

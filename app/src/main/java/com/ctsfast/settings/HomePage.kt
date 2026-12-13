@@ -195,7 +195,7 @@ private fun HomeMenu(status: HomeStatus, onNavigate: (SettingsPage?) -> Unit) {
     val assistant = status.assistant
     val historyCount = status.historyCount
 
-    val look = if (bubble.style == BubbleSettings.STYLE_CIRCLE) {
+    val look = if (BubbleSettings.isRound(bubble.style)) {
         when {
             bubble.edgeHidePct > 0 -> "ẩn vào mép"
             bubble.edgeHidePct < 0 -> "cách mép"

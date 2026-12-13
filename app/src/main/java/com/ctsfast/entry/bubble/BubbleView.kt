@@ -10,7 +10,8 @@ import android.view.View
  * The floating button's view, in one of two styles (drawn by [BubblePainter]):
  * - [BubbleSettings.STYLE_EDGE]: a frosted bar against the screen edge (the window around it is
  *   wider than the bar so it is easy to hit without covering much of the screen);
- * - [BubbleSettings.STYLE_CIRCLE]: the orb, a milky bubble with colour in its core and a sparkle.
+ * - [BubbleSettings.STYLE_CIRCLE]: the orb, a milky bubble with colour in its core and a sparkle;
+ * - [BubbleSettings.STYLE_SPARK]: a four-point star, laid out like the orb.
  *
  * Every setter redraws only on a real change: the service re-applies all of them whenever any
  * setting changes or a drag ends, and a redraw (the blurred core, many gradient layers, the bar's
@@ -32,7 +33,7 @@ class BubbleView(context: Context) : View(context) {
         set(value) {
             if (field == value) return
             field = value
-            if (style != BubbleSettings.STYLE_CIRCLE) invalidate()
+            if (!BubbleSettings.isRound(style)) invalidate()
         }
 
     /** Edge style: draw the line free-floating in the middle of the window instead of against the
@@ -41,7 +42,7 @@ class BubbleView(context: Context) : View(context) {
         set(value) {
             if (field == value) return
             field = value
-            if (style != BubbleSettings.STYLE_CIRCLE) invalidate()
+            if (!BubbleSettings.isRound(style)) invalidate()
         }
 
     /** Tab size (edge style) or bubble diameter (circle style) in px; set by the service. */
@@ -64,7 +65,7 @@ class BubbleView(context: Context) : View(context) {
             invalidate()
         }
     /** Height of what is drawn (bubble or tab), in px. */
-    val contentHeight: Float get() = if (style == BubbleSettings.STYLE_CIRCLE) diameter else pillHeight
+    val contentHeight: Float get() = if (BubbleSettings.isRound(style)) diameter else pillHeight
     private val painter = BubblePainter(context)
 
     /**
@@ -86,6 +87,14 @@ class BubbleView(context: Context) : View(context) {
             invalidate()
         }
 
+    /** Round styles: "Độ bo góc" ([BubbleSettings.cornerFor]), the background's corner radius in %. */
+    var cornerPct = BubbleSettings.DEFAULT_CORNER
+        set(value) {
+            if (field == value) return
+            field = value
+            if (painter.setCorner(value)) invalidate()
+        }
+
     /** Round style: which design draws the bubble ([BubbleSettings.DESIGNS], "Mẫu bong bóng"). */
     var design = BubbleSettings.DEFAULT_DESIGN
         set(value) {
@@ -99,7 +108,7 @@ class BubbleView(context: Context) : View(context) {
         set(value) {
             if (field == value) return
             field = value
-            if (style != BubbleSettings.STYLE_CIRCLE) invalidate()
+            if (!BubbleSettings.isRound(style)) invalidate()
         }
 
     /** Round style: the halo in the button's colour ("Quầng sáng"); off, only a faint grey shadow. */
@@ -120,6 +129,10 @@ class BubbleView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         if (contentHidden) return
+        if (style == BubbleSettings.STYLE_SPARK) {
+            painter.drawSpark(canvas, width / 2f, height / 2f, diameter)
+            return
+        }
         if (style == BubbleSettings.STYLE_CIRCLE) {
             painter.drawBubble(canvas, width / 2f, height / 2f, diameter, fittedHalo, glow, design)
             return

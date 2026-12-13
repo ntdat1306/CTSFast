@@ -312,7 +312,8 @@ class FloatingButtonService : Service() {
         val d = resources.displayMetrics.density
         val scale = settings.sizePct / 100f
         val frame = frame()
-        if (settings.style == BubbleSettings.STYLE_CIRCLE) {
+        if (BubbleSettings.isRound(settings.style)) {
+            val spark = settings.style == BubbleSettings.STYLE_SPARK
             val diameter = BubbleSettings.CIRCLE_DIAMETER_DP * d * scale
             val padding = BubbleSettings.CIRCLE_PADDING_DP * d * scale
             val box = (diameter + 2 * padding).roundToInt()
@@ -320,11 +321,14 @@ class FloatingButtonService : Service() {
             params.height = box
             v.diameter = diameter
             v.design = settings.design
+            v.cornerPct = BubbleSettings.cornerFor(settings)
             // "Quầng sáng" on: the full halo in its own window (or the fitted one if that window
             // could not be added); off: no halo window, and only the light shadow in this one.
-            halo?.setDiameter(if (settings.halo) diameter else null)
-            v.glow = settings.halo
-            v.fittedHalo = !settings.halo || halo?.attached != true
+            // The star has its own soft shadow and no halo.
+            val haloOn = settings.halo && !spark
+            halo?.setDiameter(if (haloOn) diameter else null)
+            v.glow = haloOn
+            v.fittedHalo = !haloOn || halo?.attached != true
         } else {
             halo?.setDiameter(null)
             params.width = (BubbleSettings.EDGE_WINDOW_WIDTH_DP * d * scale).roundToInt()
@@ -358,7 +362,7 @@ class FloatingButtonService : Service() {
     /** Window x when docked on [side], for the current [settings] and window width. */
     private fun dockedX(side: Int, screenWidth: Int): Int {
         val left = side == BubbleSettings.SIDE_LEFT
-        if (settings.style != BubbleSettings.STYLE_CIRCLE) return if (left) 0 else screenWidth - params.width
+        if (!BubbleSettings.isRound(settings.style)) return if (left) 0 else screenWidth - params.width
         // How far the window lies past the screen edge (FLAG_LAYOUT_NO_LIMITS allows it); mirrored
         // exactly for left and right. See BubbleSettings.circleEdgeShift.
         val scale = settings.sizePct / 100f * resources.displayMetrics.density
@@ -777,7 +781,7 @@ class FloatingButtonService : Service() {
         private fun press(v: View) {
             handler.removeCallbacks(fadeToIdle)
             awake = true
-            val squash = settings.style == BubbleSettings.STYLE_CIRCLE
+            val squash = BubbleSettings.isRound(settings.style)
             v.animate()
                 .alpha(1f)
                 .scaleX(if (squash) PRESS_SCALE_X else 1f)
