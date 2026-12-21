@@ -897,7 +897,12 @@ private fun BubbleBehaviour(refreshTick: Int, power: BubblePower, actions: Boole
                     onDistanceDone = { prefs.edit().putInt(BubbleSettings.KEY_MENU_DISTANCE, menuDistance.roundToInt()).apply() },
                     tilePct = menuTile,
                     onTile = { menuTile = it },
-                    onTileDone = { prefs.edit().putInt(BubbleSettings.KEY_MENU_TILE, menuTile.roundToInt()).apply() },
+                    onTileDone = {
+                        prefs.edit()
+                            .putInt(BubbleSettings.KEY_MENU_TILE, menuTile.roundToInt())
+                            .remove(BubbleSettings.LEGACY_KEY_MENU_TILE_52)
+                            .apply()
+                    },
                     single = {
                         ActionChoice("Thao tác khi chạm", tapAction) {
                             tapAction = it

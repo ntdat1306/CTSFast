@@ -464,10 +464,14 @@ class QuickMenu(
             else -> R.drawable.ic_action_settings
         }
 
-        /** Tiles: 52 dp, their icons 26, on an arc 96 dp from the button's centre. */
-        const val TILE_DP = 52f
-        const val ICON_DP = 26f
-        const val RADIUS_DP = 96f
+        /**
+         * Tiles at 100 %: 56 dp, as the round button at 100 % ([BubbleSettings.CIRCLE_DIAMETER_DP]), so
+         * the same % in "Cỡ ô" and "Kích thước" is the same size. Their icons 28, on an arc 104 dp from
+         * the button's centre at 100 % distance.
+         */
+        const val TILE_DP = BubbleSettings.CIRCLE_DIAMETER_DP.toFloat()
+        const val ICON_DP = 28f
+        const val RADIUS_DP = 104f
         /** Between neighbouring tiles on the arc; two tiles sit a little closer. */
         const val STEP_DEG = 50f
         const val STEP_FEW_DEG = 46f

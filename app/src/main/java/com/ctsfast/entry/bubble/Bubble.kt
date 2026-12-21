@@ -10,6 +10,7 @@ import android.provider.Settings
 import android.util.Log
 import com.ctsfast.trigger.TAG
 import com.ctsfast.trigger.TriggerConfig
+import kotlin.math.roundToInt
 import kotlin.random.Random
 
 /**
@@ -120,14 +121,29 @@ data class BubbleSettings(
         const val KEY_MENU_ORDER = "bubble_menu_order"
         const val DEFAULT_MENU = false
         const val KEY_MENU_DISTANCE = "bubble_menu_distance_pct"
-        const val KEY_MENU_TILE = "bubble_menu_tile_pct"
+        /** In % of the button at 100 % ([QuickMenu.TILE_DP]), as "Kích thước" is. */
+        const val KEY_MENU_TILE = "bubble_menu_tile"
+        /** 1.46 kept "Cỡ ô" in % of 52 dp: read once to carry it over, removed on the next save. */
+        const val LEGACY_KEY_MENU_TILE_52 = "bubble_menu_tile_pct"
         const val DEFAULT_MENU_TILE = 100
-        /** 80 % (42 dp) and up: still easy to hit, with the touch slop round each tile. */
-        val MENU_TILE_RANGE = 80..130
+        /** 75 % (42 dp) and up: still easy to hit, with the touch slop round each tile. 120 %: 67 dp. */
+        val MENU_TILE_RANGE = 75..120
+
+        /** The saved "Cỡ ô": as saved, or the 1.46 value at the same size on the new scale. */
+        fun menuTilePct(p: SharedPreferences): Int {
+            val pct = when {
+                p.contains(KEY_MENU_TILE) -> p.getInt(KEY_MENU_TILE, DEFAULT_MENU_TILE)
+                p.contains(LEGACY_KEY_MENU_TILE_52) ->
+                    (p.getInt(LEGACY_KEY_MENU_TILE_52, DEFAULT_MENU_TILE) * 52f / QuickMenu.TILE_DP / 5f).roundToInt() * 5
+                else -> DEFAULT_MENU_TILE
+            }
+            return pct.coerceIn(MENU_TILE_RANGE)
+        }
         const val DEFAULT_MENU_DISTANCE = 100
         /**
          * 70 %: the closest the tiles come without overlapping, whatever the menu (2 tiles 46° apart
-         * touch at 69 %, 3 or more 50° apart at 64 %) and the button (the largest, 140 %, at 68 %).
+         * touch at 69 %, 3 or more 50° apart at 64 %; the close disc of the largest button, 140 %, at
+         * 65 % with tiles at 100 %).
          * It is of the distance for the tiles' size ([QuickMenu.distanceDp]), so it holds at any
          * "Cỡ ô". [QuickMenu.minDistanceDp] keeps a little gap on top of that.
          */
@@ -524,7 +540,7 @@ data class BubbleSettings(
             KEY_STYLE, KEY_COLOR, KEY_SIDE, KEY_Y, KEY_SIZE, KEY_OPACITY, KEY_HIDE_CAPTURE, KEY_RESTORE_MS,
             KEY_RESTORE_ON_CTS_CLOSE, KEY_EDGE_HIDE, KEY_DRAG_DISMISS,
             KEY_GRADIENT, KEY_GLASS, KEY_HALO, KEY_RANDOM_PALETTE, KEY_LONG_PRESS, KEY_TAP_ACTION, KEY_DOUBLE_TAP, KEY_DESIGN,
-            KEY_TAB_DESIGN, KEY_SHOW_HINTS, KEY_CORNER, KEY_SPARK_CORNER, KEY_MENU, KEY_MENU_ACTIONS, KEY_MENU_ORDER, KEY_MENU_DISTANCE, KEY_MENU_TILE,
+            KEY_TAB_DESIGN, KEY_SHOW_HINTS, KEY_CORNER, KEY_SPARK_CORNER, KEY_MENU, KEY_MENU_ACTIONS, KEY_MENU_ORDER, KEY_MENU_DISTANCE, KEY_MENU_TILE, LEGACY_KEY_MENU_TILE_52,
         )
 
         /** [showHints] alone, for the toasts shown outside the running button. */
@@ -564,7 +580,7 @@ data class BubbleSettings(
                 menuActions = menuActions(p),
                 menuOrder = menuOrder(p),
                 menuDistancePct = p.getInt(KEY_MENU_DISTANCE, DEFAULT_MENU_DISTANCE).coerceIn(MENU_DISTANCE_RANGE),
-                menuTilePct = p.getInt(KEY_MENU_TILE, DEFAULT_MENU_TILE).coerceIn(MENU_TILE_RANGE),
+                menuTilePct = menuTilePct(p),
             )
         }
     }
