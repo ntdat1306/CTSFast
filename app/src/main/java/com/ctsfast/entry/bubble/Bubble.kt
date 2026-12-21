@@ -75,6 +75,14 @@ data class BubbleSettings(
     val cornerPct: Int = DEFAULT_CORNER,
     /** "Độ bo góc" of the star's square ([STYLE_SPARK]). */
     val sparkCornerPct: Int = DEFAULT_SPARK_CORNER,
+    /** "Menu nhanh": a tap fans [menuActions] out round the button ([QuickMenu]) instead of doing [tapAction]. */
+    val menu: Boolean = DEFAULT_MENU,
+    /** The actions in the quick menu, in [menuOrder]; never empty. */
+    val menuActions: List<Int> = DEFAULT_MENU_ACTIONS,
+    /** Every action the menu can offer, in the order the user dragged them to (the first at the top of the arc). */
+    val menuOrder: List<Int> = QuickMenu.CHOICES,
+    /** How far the quick menu's tiles sit from the button, in % of [QuickMenu.RADIUS_DP]. */
+    val menuDistancePct: Int = DEFAULT_MENU_DISTANCE,
 ) {
     /** Field-by-field equality (the data class compares [randomPalette] by reference). */
     fun sameAs(other: BubbleSettings): Boolean =
@@ -105,6 +113,38 @@ data class BubbleSettings(
         const val KEY_TAP_ACTION = "bubble_tap_action"
         const val KEY_DOUBLE_TAP = "bubble_double_tap"
         const val KEY_DESIGN = "bubble_design"
+        const val KEY_MENU = "bubble_menu"
+        const val KEY_MENU_ACTIONS = "bubble_menu_actions"
+        const val KEY_MENU_ORDER = "bubble_menu_order"
+        const val DEFAULT_MENU = false
+        const val KEY_MENU_DISTANCE = "bubble_menu_distance_pct"
+        const val DEFAULT_MENU_DISTANCE = 100
+        /** 75 %: about as close as the tiles go without touching each other. */
+        val MENU_DISTANCE_RANGE = 75..160
+        val DEFAULT_MENU_ACTIONS: List<Int> get() = QuickMenu.CHOICES
+
+        /** The saved order of the quick menu's actions: the known ones as saved, any others after them. */
+        fun menuOrder(p: SharedPreferences): List<Int> {
+            val saved = p.getString(KEY_MENU_ORDER, null)?.split(",")?.mapNotNull { it.trim().toIntOrNull() }.orEmpty()
+            val known = saved.filter { it in QuickMenu.CHOICES }.distinct()
+            return known + QuickMenu.CHOICES.filter { it !in known }
+        }
+
+        /** The saved quick-menu actions: known ones, in [menuOrder]; all of them when none is left. */
+        fun menuActions(p: SharedPreferences): List<Int> {
+            val order = menuOrder(p)
+            val saved = p.getString(KEY_MENU_ACTIONS, null)?.split(",")?.mapNotNull { it.trim().toIntOrNull() }?.toSet()
+                ?: return order
+            return order.filter { it in saved }.ifEmpty { order }
+        }
+
+        fun saveMenuOrder(context: Context, order: List<Int>) {
+            TriggerConfig.prefs(context).edit().putString(KEY_MENU_ORDER, order.joinToString(",")).apply()
+        }
+
+        fun saveMenuActions(context: Context, actions: Collection<Int>) {
+            TriggerConfig.prefs(context).edit().putString(KEY_MENU_ACTIONS, actions.joinToString(",")).apply()
+        }
 
         /** "Kiểu 1 · Quả cầu": the milky orb with colour deep inside, the sparkle on top (the original). */
         const val DESIGN_ORB = 0
@@ -473,7 +513,7 @@ data class BubbleSettings(
             KEY_STYLE, KEY_COLOR, KEY_SIDE, KEY_Y, KEY_SIZE, KEY_OPACITY, KEY_HIDE_CAPTURE, KEY_RESTORE_MS,
             KEY_RESTORE_ON_CTS_CLOSE, KEY_EDGE_HIDE, KEY_DRAG_DISMISS,
             KEY_GRADIENT, KEY_GLASS, KEY_HALO, KEY_RANDOM_PALETTE, KEY_LONG_PRESS, KEY_TAP_ACTION, KEY_DOUBLE_TAP, KEY_DESIGN,
-            KEY_TAB_DESIGN, KEY_SHOW_HINTS, KEY_CORNER, KEY_SPARK_CORNER,
+            KEY_TAB_DESIGN, KEY_SHOW_HINTS, KEY_CORNER, KEY_SPARK_CORNER, KEY_MENU, KEY_MENU_ACTIONS, KEY_MENU_ORDER, KEY_MENU_DISTANCE,
         )
 
         /** [showHints] alone, for the toasts shown outside the running button. */
@@ -509,6 +549,10 @@ data class BubbleSettings(
                 showHints = showHints(context),
                 cornerPct = p.getInt(KEY_CORNER, DEFAULT_CORNER).coerceIn(CORNER_RANGE),
                 sparkCornerPct = p.getInt(KEY_SPARK_CORNER, DEFAULT_SPARK_CORNER).coerceIn(CORNER_RANGE),
+                menu = p.getBoolean(KEY_MENU, DEFAULT_MENU),
+                menuActions = menuActions(p),
+                menuOrder = menuOrder(p),
+                menuDistancePct = p.getInt(KEY_MENU_DISTANCE, DEFAULT_MENU_DISTANCE).coerceIn(MENU_DISTANCE_RANGE),
             )
         }
     }

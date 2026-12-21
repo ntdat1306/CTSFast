@@ -72,6 +72,9 @@ internal fun LazyListScope.homePage(
 }
 
 /** The floating button at a glance: its orb, state and switch, a test call and the way to customise it. */
+/** In the card's line of what a tap does: "Menu nhanh" (not an action of its own). */
+private const val MENU = -1
+
 @Composable
 private fun BubbleCard(bubble: BubbleSettings, power: BubblePower, onTestTrigger: () -> Unit, onNavigate: (SettingsPage?) -> Unit) {
     HaloCard(contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -85,7 +88,8 @@ private fun BubbleCard(bubble: BubbleSettings, power: BubblePower, onTestTrigger
             HaloSwitch(power.on, power::set, Modifier.semantics { contentDescription = "Bật nút nổi" })
         }
         Text(
-            when (bubble.tapAction) {
+            when (if (bubble.menu) MENU else bubble.tapAction) {
+                MENU -> "Chạm bong bóng để mở menu nhanh."
                 BubbleSettings.ACTION_CTS -> "Chạm bong bóng để mở Circle to Search ở bất kỳ đâu."
                 BubbleSettings.ACTION_TEXT -> "Chạm bong bóng để dịch một câu bằng AI."
                 BubbleSettings.ACTION_GEMINI -> "Chạm bong bóng để mở Gemini."

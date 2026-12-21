@@ -106,6 +106,8 @@ class FloatingButtonService : Service() {
 
     /** Dims the button to its idle opacity, [IDLE_DELAY_MS] after the last touch (one short animation). */
     private val fadeToIdle = Runnable {
+        // The menu's close disc stands in for the button while it is open: the button stays out of sight.
+        if (menu?.isOpen == true) return@Runnable
         awake = false
         view?.animate()
             ?.alpha(settings.idleOpacityPct / 100f)
@@ -118,6 +120,9 @@ class FloatingButtonService : Service() {
         handler.removeCallbacks(fadeToIdle)
         handler.postDelayed(fadeToIdle, IDLE_DELAY_MS)
     }
+
+    /** "Menu nhanh", while it is open (see [openMenu]). */
+    private var menu: QuickMenu? = null
 
     private val ctsWatcher by lazy { CtsCloseWatcher(this, handler) { restore.run() } }
 
@@ -162,6 +167,8 @@ class FloatingButtonService : Service() {
         inForeground = false
         handler.removeCallbacksAndMessages(null)
         cancelSettle()
+        menu?.close(animated = false)
+        menu = null
         TriggerConfig.prefs(this).unregisterOnSharedPreferenceChangeListener(prefsListener)
         view?.animate()?.cancel()
         root?.let { runCatching { wm.removeView(it) } }
@@ -182,8 +189,9 @@ class FloatingButtonService : Service() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        // A glide in progress was aiming for a spot on the old screen size.
+        // A glide in progress was aiming for a spot on the old screen size; the menu was laid out for it.
         cancelSettle()
+        menu?.close(animated = false)
         applyLayout()
     }
 
@@ -483,7 +491,44 @@ class FloatingButtonService : Service() {
     // ---- Trigger --------------------------------------------------------------------------------
 
     /** Tap, double tap and long press: each does the action chosen for it in Settings. */
-    private fun onTap() = perform(settings.tapAction)
+    private fun onTap() = if (settings.menu) openMenu() else perform(settings.tapAction)
+
+    /**
+     * "Menu nhanh": the chosen actions fan out round the button. The button stays bright while it is
+     * open; a picked action runs once the menu is off the screen.
+     */
+    private fun openMenu() {
+        if (view == null || hidden || menu?.isOpen == true) return
+        val frame = frame()
+        val d = resources.displayMetrics.density
+        val diameter = if (BubbleSettings.isRound(settings.style)) {
+            BubbleSettings.CIRCLE_DIAMETER_DP * d * settings.sizePct / 100f
+        } else {
+            MENU_EDGE_DISC_DP * d
+        }
+        val m = menu ?: QuickMenu(
+            this, wm,
+            onPick = { action -> perform(action) },
+            onGone = {
+                // Back in place of the close disc, bright, then dimmed after the usual while.
+                awake = true
+                view?.animate()?.alpha(1f)?.setInterpolator(DecelerateInterpolator())?.setDuration(MENU_FADE_MS)?.start()
+                scheduleIdle()
+            },
+        ).also { menu = it }
+        handler.removeCallbacks(fadeToIdle)
+        // The close disc takes the button's place: the button (and its halo, which follows its
+        // alpha) fades out, so no edge of it shows behind the disc.
+        view?.animate()?.alpha(0f)?.setInterpolator(DecelerateInterpolator())?.setDuration(MENU_FADE_MS)?.start()
+        m.open(
+            settings.menuActions,
+            params.x + params.width / 2f,
+            params.y + params.height / 2f,
+            diameter,
+            frame.top, frame.bottom, frame.screen.x, frame.screen.y,
+            distanceDp = QuickMenu.RADIUS_DP * settings.menuDistancePct / 100f,
+        )
+    }
 
     private fun onLongPress() = perform(settings.longPress)
 
@@ -1039,6 +1084,10 @@ class FloatingButtonService : Service() {
         private const val CHANNEL_ID = "bubble"
         private const val NOTIFICATION_ID = 1
         private const val HIDE_TIMEOUT_MS = 200L
+        /** The quick menu's close disc over the edge bar, which has no orb to cover. */
+        private const val MENU_EDGE_DISC_DP = 44f
+        /** The button fading out as the quick menu opens, and back as it closes. */
+        private const val MENU_FADE_MS = 140L
         private const val MAGNET_MS = 140L
         private const val FLING_MS = 200L
         private const val DISMISS_MS = 160L

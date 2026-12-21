@@ -147,7 +147,7 @@ private fun BubbleMenu(refreshTick: Int, onNavigate: (SettingsPage?) -> Unit) {
         },
         MenuEntry(
             R.drawable.ic_halo_play, true, SettingsPage.BUBBLE_ACTIONS.title,
-            "Chạm: ${BubbleSettings.actionVerb(s.tapAction)} · Chạm đúp: ${BubbleSettings.actionVerb(s.doubleTap)} · Giữ: ${BubbleSettings.actionVerb(s.longPress)}",
+            "Chạm: ${if (s.menu) "menu nhanh" else BubbleSettings.actionVerb(s.tapAction)} · Chạm đúp: ${BubbleSettings.actionVerb(s.doubleTap)} · Giữ: ${BubbleSettings.actionVerb(s.longPress)}",
         ) { onNavigate(SettingsPage.BUBBLE_ACTIONS) },
         MenuEntry(
             R.drawable.ic_halo_bolt, true, SettingsPage.BUBBLE_BEHAVIOUR.title,
@@ -861,50 +861,60 @@ private fun BubbleBehaviour(refreshTick: Int, power: BubblePower, actions: Boole
     var tapAction by remember { mutableIntStateOf(initial.tapAction) }
     var longPress by remember { mutableIntStateOf(initial.longPress) }
     var doubleTap by remember { mutableIntStateOf(initial.doubleTap) }
-    val gestures = listOf(tapAction, doubleTap, longPress)
-    val geminiChosen = BubbleSettings.ACTION_GEMINI in gestures
+    var menuOn by remember { mutableStateOf(initial.menu) }
+    var menuActions by remember { mutableStateOf(initial.menuActions) }
+    var menuOrder by remember { mutableStateOf(initial.menuOrder) }
+    var menuDistance by remember { mutableFloatStateOf(initial.menuDistancePct.toFloat()) }
+    // With the quick menu, a tap opens it: its own action is not in use.
+    val gestures = listOf(if (menuOn) BubbleSettings.ACTION_NONE else tapAction, doubleTap, longPress)
+    val geminiChosen = BubbleSettings.ACTION_GEMINI in gestures ||
+        (menuOn && BubbleSettings.ACTION_GEMINI in menuActions)
     // Re-read on resume: the user may just have installed Gemini or changed the default assistant.
     val gemini = remember(refreshTick) { SystemChecks.gemini(context) }
 
     // "Thao tác" ([actions]): what a tap and a hold do. "Hành vi": everything else about how it behaves.
-    HaloCard {
-        if (actions) {
-            ActionChoice("Chạm nút nổi", tapAction) {
-                tapAction = it
-                prefs.edit().putInt(BubbleSettings.KEY_TAP_ACTION, it).apply()
+    if (actions) {
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            // A tap: one action or the quick menu. The other gestures work with both, as on AssistiveTouch.
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Overline("Chạm nút nổi")
+                QuickMenuCard(
+                    on = menuOn,
+                    actions = menuActions,
+                    order = menuOrder,
+                    onSwitch = {
+                        menuOn = it
+                        prefs.edit().putBoolean(BubbleSettings.KEY_MENU, it).apply()
+                    },
+                    onActions = {
+                        menuActions = it
+                        BubbleSettings.saveMenuActions(context, it)
+                    },
+                    onOrder = { order ->
+                        menuOrder = order
+                        menuActions = order.filter { it in menuActions }
+                    },
+                    onOrderDone = { BubbleSettings.saveMenuOrder(context, menuOrder) },
+                    distancePct = menuDistance,
+                    onDistance = { menuDistance = it },
+                    onDistanceDone = { prefs.edit().putInt(BubbleSettings.KEY_MENU_DISTANCE, menuDistance.roundToInt()).apply() },
+                    single = {
+                        ActionChoice("Thao tác khi chạm", tapAction) {
+                            tapAction = it
+                            prefs.edit().putInt(BubbleSettings.KEY_TAP_ACTION, it).apply()
+                        }
+                    },
+                )
             }
-            GroupDivider()
-            ActionChoice(
-                "Chạm đúp nút nổi",
-                doubleTap,
-                hint = if (doubleTap != BubbleSettings.ACTION_NONE) {
-                    "Khi có thao tác chạm đúp, chạm một lần sẽ chờ khoảng 0,3 giây để xem bạn có chạm tiếp không."
-                } else {
-                    null
-                },
-            ) {
-                doubleTap = it
-                prefs.edit().putInt(BubbleSettings.KEY_DOUBLE_TAP, it).apply()
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Overline("Cử chỉ khác")
+                BubbleGestures(menuOn, doubleTap, longPress, geminiChosen, gemini, prefs,
+                    onDoubleTap = { doubleTap = it }, onLongPress = { longPress = it })
             }
-            GroupDivider()
-            ActionChoice("Giữ nút nổi", longPress) {
-                longPress = it
-                prefs.edit().putInt(BubbleSettings.KEY_LONG_PRESS, it).apply()
-            }
-            if (geminiChosen) {
-                GroupDivider()
-                Column(Modifier.padding(RowPadding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    GeminiReadiness(gemini)
-                }
-            }
-            GroupDivider()
-            RowText(
-                "Kéo nút nổi",
-                "Di chuyển nút đến chỗ khác trên màn hình",
-                Modifier.padding(RowPadding),
-            )
-            return@HaloCard
         }
+        return
+    }
+    HaloCard {
         SwitchRow(
             title = "Ẩn nút khỏi ảnh chụp CTS",
             subtitle = "Chờ nút ẩn hẳn (~1–2 khung hình) rồi mới gọi",
@@ -1007,6 +1017,54 @@ private fun BubbleBehaviour(refreshTick: Int, power: BubblePower, actions: Boole
 }
 
 /**
+ * "Cử chỉ khác": double tap, hold and drag. They work the same whether a tap does one action or
+ * opens the quick menu, so they are always here.
+ */
+@Composable
+private fun BubbleGestures(
+    menuOn: Boolean,
+    doubleTap: Int,
+    longPress: Int,
+    geminiChosen: Boolean,
+    gemini: GeminiStatus,
+    prefs: SharedPreferences,
+    onDoubleTap: (Int) -> Unit,
+    onLongPress: (Int) -> Unit,
+) {
+    HaloCard {
+        ActionChoice(
+            "Chạm đúp nút nổi",
+            doubleTap,
+            hint = when {
+                doubleTap == BubbleSettings.ACTION_NONE -> null
+                menuOn -> "Có chạm đúp thì menu nhanh mở chậm hơn khoảng 0,3 giây, để chờ xem bạn có chạm tiếp không."
+                else -> "Khi có thao tác chạm đúp, chạm một lần sẽ chờ khoảng 0,3 giây để xem bạn có chạm tiếp không."
+            },
+        ) {
+            onDoubleTap(it)
+            prefs.edit().putInt(BubbleSettings.KEY_DOUBLE_TAP, it).apply()
+        }
+        GroupDivider()
+        ActionChoice("Giữ nút nổi", longPress) {
+            onLongPress(it)
+            prefs.edit().putInt(BubbleSettings.KEY_LONG_PRESS, it).apply()
+        }
+        if (geminiChosen) {
+            GroupDivider()
+            Column(Modifier.padding(RowPadding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                GeminiReadiness(gemini)
+            }
+        }
+        GroupDivider()
+        RowText(
+            "Kéo nút nổi",
+            "Di chuyển nút đến chỗ khác trên màn hình",
+            Modifier.padding(RowPadding),
+        )
+    }
+}
+
+/**
  * A gesture of the button ([title]) and the action it does: a select, its sheet listing every action
  * with its icon and what it does.
  */
@@ -1019,13 +1077,7 @@ private fun ActionChoice(title: String, selected: Int, hint: String? = null, onS
                 SelectOption(
                     value = action,
                     label = if (action == BubbleSettings.ACTION_CTS) "Circle to Search" else name,
-                    detail = when (action) {
-                        BubbleSettings.ACTION_CTS -> "Khoanh hoặc chạm vào thứ trên màn hình để tìm"
-                        BubbleSettings.ACTION_TEXT -> "Gõ hoặc dán một câu, AI dịch sang tiếng Trung, Việt hoặc Anh"
-                        BubbleSettings.ACTION_GEMINI -> "Mở bảng Gemini (Ask Gemini, có nút Live) như khi giữ nút nguồn"
-                        BubbleSettings.ACTION_NONE -> "Bỏ qua thao tác này"
-                        else -> "Mở trang cài đặt này"
-                    },
+                    detail = actionDetail(action),
                     icon = when (action) {
                         BubbleSettings.ACTION_CTS -> R.drawable.ic_action_cts
                         BubbleSettings.ACTION_TEXT -> R.drawable.ic_action_text

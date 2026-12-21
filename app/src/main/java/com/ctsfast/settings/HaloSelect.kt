@@ -41,7 +41,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -197,7 +202,11 @@ internal fun <T> HaloSelect(
             if (searchHint != null) SearchField(query, { query = it }, searchHint)
             LazyColumn(
                 // With a search the list keeps its height as it narrows, so the field stays put.
-                (if (searchHint != null) Modifier.fillMaxHeight(0.85f) else Modifier).fillMaxWidth().navigationBarsPadding().imePadding(),
+                (if (searchHint != null) Modifier.fillMaxHeight(0.85f) else Modifier)
+                    .fillMaxWidth()
+                    .nestedScroll(KeepSheetAtEnd)
+                    .navigationBarsPadding()
+                    .imePadding(),
                 contentPadding = PaddingValues(bottom = 16.dp),
             ) {
                 if (shown.isEmpty()) {
@@ -261,6 +270,20 @@ internal fun <T> HaloSelect(
             }
         }
     }
+}
+
+/**
+ * Between a sheet's list and the sheet: what a scroll or fling towards the list's end leaves over
+ * once the list is at its end stops here. Passed on, it pushed the sheet above its open place and
+ * the sheet sprang back, again for every fast fling (the sheet jumping up and down). A pull down at
+ * the list's top still reaches the sheet, which follows the finger and closes.
+ */
+private val KeepSheetAtEnd = object : NestedScrollConnection {
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
+        if (available.y < 0f) Offset(0f, available.y) else Offset.Zero
+
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
+        if (available.y < 0f) Velocity(0f, available.y) else Velocity.Zero
 }
 
 /** The list's search: a rounded field with a magnifier, and a cross that empties it. */
