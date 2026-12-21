@@ -526,7 +526,8 @@ class FloatingButtonService : Service() {
             params.y + params.height / 2f,
             diameter,
             frame.top, frame.bottom, frame.screen.x, frame.screen.y,
-            distanceDp = QuickMenu.RADIUS_DP * settings.menuDistancePct / 100f,
+            distanceDp = QuickMenu.distanceDp(settings.menuDistancePct.toFloat(), settings.menuTilePct.toFloat()),
+            tileDp = QuickMenu.TILE_DP * settings.menuTilePct / 100f,
         )
     }
 

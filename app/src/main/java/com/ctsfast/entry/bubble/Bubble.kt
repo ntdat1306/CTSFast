@@ -83,6 +83,8 @@ data class BubbleSettings(
     val menuOrder: List<Int> = QuickMenu.CHOICES,
     /** How far the quick menu's tiles sit from the button, in % of [QuickMenu.RADIUS_DP]. */
     val menuDistancePct: Int = DEFAULT_MENU_DISTANCE,
+    /** The quick menu's tiles, in % of [QuickMenu.TILE_DP]; their distance grows with them. */
+    val menuTilePct: Int = DEFAULT_MENU_TILE,
 ) {
     /** Field-by-field equality (the data class compares [randomPalette] by reference). */
     fun sameAs(other: BubbleSettings): Boolean =
@@ -118,11 +120,16 @@ data class BubbleSettings(
         const val KEY_MENU_ORDER = "bubble_menu_order"
         const val DEFAULT_MENU = false
         const val KEY_MENU_DISTANCE = "bubble_menu_distance_pct"
+        const val KEY_MENU_TILE = "bubble_menu_tile_pct"
+        const val DEFAULT_MENU_TILE = 100
+        /** 80 % (42 dp) and up: still easy to hit, with the touch slop round each tile. */
+        val MENU_TILE_RANGE = 80..130
         const val DEFAULT_MENU_DISTANCE = 100
         /**
          * 70 %: the closest the tiles come without overlapping, whatever the menu (2 tiles 46° apart
          * touch at 69 %, 3 or more 50° apart at 64 %) and the button (the largest, 140 %, at 68 %).
-         * [QuickMenu.minDistanceDp] keeps a little gap on top of that.
+         * It is of the distance for the tiles' size ([QuickMenu.distanceDp]), so it holds at any
+         * "Cỡ ô". [QuickMenu.minDistanceDp] keeps a little gap on top of that.
          */
         val MENU_DISTANCE_RANGE = 70..100
         val DEFAULT_MENU_ACTIONS: List<Int> get() = QuickMenu.CHOICES
@@ -517,7 +524,7 @@ data class BubbleSettings(
             KEY_STYLE, KEY_COLOR, KEY_SIDE, KEY_Y, KEY_SIZE, KEY_OPACITY, KEY_HIDE_CAPTURE, KEY_RESTORE_MS,
             KEY_RESTORE_ON_CTS_CLOSE, KEY_EDGE_HIDE, KEY_DRAG_DISMISS,
             KEY_GRADIENT, KEY_GLASS, KEY_HALO, KEY_RANDOM_PALETTE, KEY_LONG_PRESS, KEY_TAP_ACTION, KEY_DOUBLE_TAP, KEY_DESIGN,
-            KEY_TAB_DESIGN, KEY_SHOW_HINTS, KEY_CORNER, KEY_SPARK_CORNER, KEY_MENU, KEY_MENU_ACTIONS, KEY_MENU_ORDER, KEY_MENU_DISTANCE,
+            KEY_TAB_DESIGN, KEY_SHOW_HINTS, KEY_CORNER, KEY_SPARK_CORNER, KEY_MENU, KEY_MENU_ACTIONS, KEY_MENU_ORDER, KEY_MENU_DISTANCE, KEY_MENU_TILE,
         )
 
         /** [showHints] alone, for the toasts shown outside the running button. */
@@ -557,6 +564,7 @@ data class BubbleSettings(
                 menuActions = menuActions(p),
                 menuOrder = menuOrder(p),
                 menuDistancePct = p.getInt(KEY_MENU_DISTANCE, DEFAULT_MENU_DISTANCE).coerceIn(MENU_DISTANCE_RANGE),
+                menuTilePct = p.getInt(KEY_MENU_TILE, DEFAULT_MENU_TILE).coerceIn(MENU_TILE_RANGE),
             )
         }
     }

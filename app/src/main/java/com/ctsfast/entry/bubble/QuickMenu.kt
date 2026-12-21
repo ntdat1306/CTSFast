@@ -66,11 +66,13 @@ class QuickMenu(
      */
     fun open(
         actions: List<Int>, cx: Float, cy: Float, buttonDiameter: Float, top: Int, bottom: Int, screenW: Int, screenH: Int,
-        /** The tiles' distance from the button's centre, in dp ("Khoảng cách tới nút"). */
+        /** The tiles' distance from the button's centre, in dp ("Khoảng cách tới nút", see [distanceDp]). */
         distanceDp: Float = RADIUS_DP,
+        /** How big the tiles are, in dp ("Cỡ ô"). */
+        tileDp: Float = TILE_DP,
     ) {
         if (view != null || actions.isEmpty()) return
-        val v = MenuView(context, actions, buttonDiameter, distanceDp)
+        val v = MenuView(context, actions, buttonDiameter, distanceDp, tileDp)
         v.place(cx, cy, top.toFloat(), bottom.toFloat(), screenW.toFloat())
         val params = WindowManager.LayoutParams(
             screenW, screenH,
@@ -152,7 +154,7 @@ class QuickMenu(
     }
 
     @SuppressLint("ViewConstructor")
-    private inner class MenuView(context: Context, actions: List<Int>, buttonDiameter: Float, distanceDp: Float) : View(context) {
+    private inner class MenuView(context: Context, actions: List<Int>, buttonDiameter: Float, distanceDp: Float, tileDp: Float) : View(context) {
         private val dark: Boolean = run {
             Appearance.ensureLoaded(context)
             val system = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
@@ -165,9 +167,9 @@ class QuickMenu(
         private val items = actions.map { action ->
             Item(action, runCatching { context.getDrawable(iconOf(action)) }.getOrNull()?.mutate())
         }
-        private val tile = TILE_DP * density
+        private val tile = tileDp * density
         private val closeRadius = max(CLOSE_MIN_DP * density, buttonDiameter / 2f)
-        private val baseRadius = max(distanceDp, minDistanceDp(actions.size, buttonDiameter / density)) * density
+        private val baseRadius = max(distanceDp, minDistanceDp(actions.size, buttonDiameter / density, tileDp)) * density
         private var cx = 0f
         private var cy = 0f
 
@@ -359,7 +361,7 @@ class QuickMenu(
                 canvas.drawCircle(x, y, r, shadowPaint)
                 canvas.drawCircle(x, y, r, tilePaint)
                 item.icon?.let { d ->
-                    val half = ICON_DP * density / 2f * scale
+                    val half = tile * (ICON_DP / TILE_DP) / 2f * scale
                     d.setBounds((x - half).toInt(), (y - half).toInt(), (x + half).toInt(), (y + half).toInt())
                     d.alpha = alpha
                     d.draw(canvas)
@@ -439,15 +441,21 @@ class QuickMenu(
         }
 
         /**
-         * The closest the tiles may sit to the button's centre (dp), [count] of them round a button
-         * [buttonDiameterDp] across: [TILE_GAP_DP] clear of each other and of the close disc.
+         * The closest the tiles ([tileDp] across) may sit to the button's centre (dp), [count] of them
+         * round a button [buttonDiameterDp] across: [TILE_GAP_DP] clear of each other and of the close disc.
          */
-        fun minDistanceDp(count: Int, buttonDiameterDp: Float): Float {
-            val disc = max(CLOSE_MIN_DP, buttonDiameterDp / 2f) + TILE_DP / 2f + TILE_GAP_DP
+        fun minDistanceDp(count: Int, buttonDiameterDp: Float, tileDp: Float = TILE_DP): Float {
+            val disc = max(CLOSE_MIN_DP, buttonDiameterDp / 2f) + tileDp / 2f + TILE_GAP_DP
             if (count < 2) return disc
             val step = (if (count <= 2) STEP_FEW_DEG else STEP_DEG) * PI.toFloat() / 180f
-            return max(disc, (TILE_DP + TILE_GAP_DP) / (2f * sin(step / 2f)))
+            return max(disc, (tileDp + TILE_GAP_DP) / (2f * sin(step / 2f)))
         }
+
+        /**
+         * "Khoảng cách tới nút" ([distancePct]) in dp, for tiles [tilePct] of the standard size: the arc
+         * grows with the tiles, so a given % leaves the same room between them at any size.
+         */
+        fun distanceDp(distancePct: Float, tilePct: Float): Float = RADIUS_DP * distancePct / 100f * tilePct / 100f
 
         fun iconOf(action: Int): Int = when (action) {
             BubbleSettings.ACTION_CTS -> R.drawable.ic_action_cts

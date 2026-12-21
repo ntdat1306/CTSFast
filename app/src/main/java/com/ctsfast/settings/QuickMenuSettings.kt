@@ -88,6 +88,10 @@ internal fun QuickMenuCard(
     distancePct: Float,
     onDistance: (Float) -> Unit,
     onDistanceDone: () -> Unit,
+    /** "Cỡ ô", in % of the standard tile: [onTile] while dragged, [onTileDone] on letting go. */
+    tilePct: Float,
+    onTile: (Float) -> Unit,
+    onTileDone: () -> Unit,
     /** Off: what to pick the one action a tap does with. */
     single: @Composable () -> Unit,
 ) {
@@ -110,8 +114,19 @@ internal fun QuickMenuCard(
             return@HaloCard
         }
         Spacer(Modifier.height(12.dp))
-        Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) { QuickMenuPreview(actions, distancePct / 100f) }
-        Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
+        Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) { QuickMenuPreview(actions, distancePct / 100f, tilePct / 100f) }
+        Column(
+            Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            SliderRow(
+                "Cỡ ô", "${tilePct.roundToInt()}%", tilePct, BubbleSettings.MENU_TILE_RANGE, step = 5f,
+                onChange = onTile,
+                onDone = onTileDone,
+                fillFrom = BubbleSettings.DEFAULT_MENU_TILE.toFloat(),
+                scaleLabels = listOf("Nhỏ", "Lớn"),
+            )
+            // Of the distance for the tiles' size: the arc widens with bigger tiles on its own.
             SliderRow(
                 "Khoảng cách tới nút", "${distancePct.roundToInt()}%", distancePct, BubbleSettings.MENU_DISTANCE_RANGE, step = 5f,
                 onChange = onDistance,
@@ -127,10 +142,10 @@ internal fun QuickMenuCard(
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 2.dp),
         )
         Text(
-            "Giữ ⠿ rồi kéo để đổi thứ tự; mục trên cùng nằm đầu vòng cung",
+            "Kéo ⠿ để đổi thứ tự, mục đầu nằm trên cùng",
             style = MaterialTheme.typography.bodySmall,
             color = Halo.colors.ink2,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 2.dp),
         )
         MenuItemList(order, actions, onActions, onOrder, onOrderDone)
     }
@@ -216,7 +231,7 @@ private fun MenuItemList(
                     Box(
                         Modifier
                             .padding(start = 4.dp)
-                            .size(40.dp, 56.dp)
+                            .size(40.dp, 48.dp)
                             .pointerInput(action) {
                                 detectDragGestures(
                                     onDragStart = {
@@ -268,17 +283,25 @@ private fun MenuItemList(
                             .toggleable(value = chosen, enabled = !locked, role = Role.Switch) { want ->
                                 onActions(order.filter { if (it == action) want else it in actions })
                             }
-                            .padding(start = 4.dp, end = 16.dp, top = 14.dp, bottom = 14.dp),
+                            .padding(start = 4.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
+                        // One line a row: the icon and the name are enough here, what each does is on
+                        // the gestures' list.
                         Box(
-                            Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(c.surface2),
+                            Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(c.surface2),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(painterResource(QuickMenu.iconOf(action)), contentDescription = null, tint = Color.Unspecified, modifier = Modifier.size(22.dp))
+                            Icon(painterResource(QuickMenu.iconOf(action)), contentDescription = null, tint = Color.Unspecified, modifier = Modifier.size(18.dp))
                         }
-                        RowText(QuickMenu.labelOf(action), actionDetail(action), Modifier.weight(1f))
+                        Text(
+                            QuickMenu.labelOf(action),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = c.ink,
+                            maxLines = 1,
+                            modifier = Modifier.weight(1f),
+                        )
                         HaloSwitch(chosen, onCheckedChange = null, modifier = Modifier.alpha(if (locked) 0.5f else 1f))
                     }
                 }
@@ -289,16 +312,20 @@ private fun MenuItemList(
 
 /**
  * The menu as it opens on the screen, small: an app dimmed behind, the button at the right edge
- * turned into a close disc, and the actions on their arc, as [QuickMenu] lays them out, [distance]
- * times the standard distance from it.
+ * turned into a close disc, and the actions on their arc, as [QuickMenu] lays them out: tiles
+ * [tileScale] times the standard size, [distance] times the standard distance for that size.
  */
 @Composable
-private fun QuickMenuPreview(actions: List<Int>, distance: Float) {
+private fun QuickMenuPreview(actions: List<Int>, distance: Float, tileScale: Float) {
     val c = Halo.colors
     val k = 0.74f
-    val tile = (QuickMenu.TILE_DP * k).dp
+    val tileDp = QuickMenu.TILE_DP * tileScale
+    val tile = (tileDp * k).dp
     // The close disc below stands for a 46 dp button (34 dp at this scale).
-    val radius = k * maxOf(QuickMenu.RADIUS_DP * distance, QuickMenu.minDistanceDp(actions.size, 46f))
+    val radius = k * maxOf(
+        QuickMenu.distanceDp(distance * 100f, tileScale * 100f),
+        QuickMenu.minDistanceDp(actions.size, 46f, tileDp),
+    )
     val n = actions.size
     val step = (if (n <= 2) QuickMenu.STEP_FEW_DEG else QuickMenu.STEP_DEG) * PI.toFloat() / 180f
     // Tall enough for the arc, whatever the distance: the top and bottom tiles with a margin.

@@ -865,6 +865,7 @@ private fun BubbleBehaviour(refreshTick: Int, power: BubblePower, actions: Boole
     var menuActions by remember { mutableStateOf(initial.menuActions) }
     var menuOrder by remember { mutableStateOf(initial.menuOrder) }
     var menuDistance by remember { mutableFloatStateOf(initial.menuDistancePct.toFloat()) }
+    var menuTile by remember { mutableFloatStateOf(initial.menuTilePct.toFloat()) }
     // Re-read on resume: the user may just have installed Gemini or changed the default assistant.
     val gemini = remember(refreshTick) { SystemChecks.gemini(context) }
 
@@ -894,6 +895,9 @@ private fun BubbleBehaviour(refreshTick: Int, power: BubblePower, actions: Boole
                     distancePct = menuDistance,
                     onDistance = { menuDistance = it },
                     onDistanceDone = { prefs.edit().putInt(BubbleSettings.KEY_MENU_DISTANCE, menuDistance.roundToInt()).apply() },
+                    tilePct = menuTile,
+                    onTile = { menuTile = it },
+                    onTileDone = { prefs.edit().putInt(BubbleSettings.KEY_MENU_TILE, menuTile.roundToInt()).apply() },
                     single = {
                         ActionChoice("Thao tác khi chạm", tapAction) {
                             tapAction = it
