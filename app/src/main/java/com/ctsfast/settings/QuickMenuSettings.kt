@@ -116,8 +116,7 @@ internal fun QuickMenuCard(
                 "Khoảng cách tới nút", "${distancePct.roundToInt()}%", distancePct, BubbleSettings.MENU_DISTANCE_RANGE, step = 5f,
                 onChange = onDistance,
                 onDone = onDistanceDone,
-                fillFrom = BubbleSettings.DEFAULT_MENU_DISTANCE.toFloat(),
-                scaleLabels = listOf("Gần", "Xa"),
+                scaleLabels = listOf("Gần", "Mặc định"),
             )
         }
         GroupDivider()
@@ -298,7 +297,8 @@ private fun QuickMenuPreview(actions: List<Int>, distance: Float) {
     val c = Halo.colors
     val k = 0.74f
     val tile = (QuickMenu.TILE_DP * k).dp
-    val radius = QuickMenu.RADIUS_DP * k * distance
+    // The close disc below stands for a 46 dp button (34 dp at this scale).
+    val radius = k * maxOf(QuickMenu.RADIUS_DP * distance, QuickMenu.minDistanceDp(actions.size, 46f))
     val n = actions.size
     val step = (if (n <= 2) QuickMenu.STEP_FEW_DEG else QuickMenu.STEP_DEG) * PI.toFloat() / 180f
     // Tall enough for the arc, whatever the distance: the top and bottom tiles with a margin.

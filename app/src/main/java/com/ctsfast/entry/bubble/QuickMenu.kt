@@ -145,6 +145,8 @@ class QuickMenu(
     private class Item(val action: Int, val icon: Drawable?) {
         var dirX = 0f
         var dirY = 0f
+        /** From the button's centre to the tile's: the arc's radius, unless the tile had to be pushed in. */
+        var dist = 0f
         var x = 0f
         var y = 0f
     }
@@ -165,8 +167,7 @@ class QuickMenu(
         }
         private val tile = TILE_DP * density
         private val closeRadius = max(CLOSE_MIN_DP * density, buttonDiameter / 2f)
-        private val baseRadius = distanceDp * density
-        private var radius = baseRadius
+        private val baseRadius = max(distanceDp, minDistanceDp(actions.size, buttonDiameter / density)) * density
         private var cx = 0f
         private var cy = 0f
 
@@ -231,8 +232,10 @@ class QuickMenu(
                     }
                 }
             }
-            radius = best.third
-            layout(inward, sign, best.first, best.second, radius)
+
+            layout(inward, sign, best.first, best.second, best.third)
+            // Nothing fitted (a tight corner, a short screen): tiles past the margin are pushed in.
+            if (bestOver > 0f) pushInside(top, bottom, width)
         }
 
         private fun rad(deg: Float) = deg * PI.toFloat() / 180f
@@ -244,8 +247,26 @@ class QuickMenu(
                 val a = inward + sign * ((i - (n - 1) / 2f) * step) + turn
                 item.dirX = cos(a)
                 item.dirY = sin(a)
+                item.dist = r
                 item.x = cx + item.dirX * r
                 item.y = cy + item.dirY * r
+            }
+        }
+
+        /** Moves each tile that reaches past the margin back inside it, on the way out to its new place. */
+        private fun pushInside(top: Float, bottom: Float, width: Float) {
+            val m = EDGE_GAP_DP * density
+            val half = tile / 2f
+            items.forEach { item ->
+                item.x = item.x.coerceIn(m + half, max(m + half, width - m - half))
+                item.y = item.y.coerceIn(top + m + half, max(top + m + half, bottom - m - half))
+                val dx = item.x - cx
+                val dy = item.y - cy
+                item.dist = hypot(dx, dy)
+                if (item.dist > 0f) {
+                    item.dirX = dx / item.dist
+                    item.dirY = dy / item.dist
+                }
             }
         }
 
@@ -329,8 +350,8 @@ class QuickMenu(
                 val p = progress(i)
                 if (p <= 0f) return@forEachIndexed
                 val alpha = (255 * min(1f, p * 1.8f).coerceAtMost(1f)).toInt()
-                val x = cx + item.dirX * radius * p
-                val y = cy + item.dirY * radius * p
+                val x = cx + item.dirX * item.dist * p
+                val y = cy + item.dirY * item.dist * p
                 val scale = (0.35f + 0.65f * p) * if (i == pressed) PRESSED_SCALE else 1f
                 val r = tile / 2f * scale
                 shadowPaint.alpha = alpha
@@ -417,6 +438,17 @@ class QuickMenu(
             else -> "Cài đặt"
         }
 
+        /**
+         * The closest the tiles may sit to the button's centre (dp), [count] of them round a button
+         * [buttonDiameterDp] across: [TILE_GAP_DP] clear of each other and of the close disc.
+         */
+        fun minDistanceDp(count: Int, buttonDiameterDp: Float): Float {
+            val disc = max(CLOSE_MIN_DP, buttonDiameterDp / 2f) + TILE_DP / 2f + TILE_GAP_DP
+            if (count < 2) return disc
+            val step = (if (count <= 2) STEP_FEW_DEG else STEP_DEG) * PI.toFloat() / 180f
+            return max(disc, (TILE_DP + TILE_GAP_DP) / (2f * sin(step / 2f)))
+        }
+
         fun iconOf(action: Int): Int = when (action) {
             BubbleSettings.ACTION_CTS -> R.drawable.ic_action_cts
             BubbleSettings.ACTION_TEXT -> R.drawable.ic_action_text
@@ -432,8 +464,10 @@ class QuickMenu(
         const val STEP_DEG = 50f
         const val STEP_FEW_DEG = 46f
         /** Tighter arcs tried, as shares of the step, when the menu does not fit by turning alone. */
-        private val STEP_SCALES = floatArrayOf(1f, 0.85f, 0.72f, 0.6f)
+        private val STEP_SCALES = floatArrayOf(1f, 0.85f, 0.72f, 0.6f, 0.5f, 0.42f)
         private const val CLOSE_MIN_DP = 22f
+        /** The least room between two tiles, and between a tile and the close disc, at any distance. */
+        private const val TILE_GAP_DP = 4f
         private const val EDGE_GAP_DP = 8f
         private const val MAX_TURN_DEG = 60
         private const val TURN_STEP_DEG = 5

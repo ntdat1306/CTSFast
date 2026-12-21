@@ -119,8 +119,12 @@ data class BubbleSettings(
         const val DEFAULT_MENU = false
         const val KEY_MENU_DISTANCE = "bubble_menu_distance_pct"
         const val DEFAULT_MENU_DISTANCE = 100
-        /** 75 %: about as close as the tiles go without touching each other. */
-        val MENU_DISTANCE_RANGE = 75..160
+        /**
+         * 70 %: the closest the tiles come without overlapping, whatever the menu (2 tiles 46° apart
+         * touch at 69 %, 3 or more 50° apart at 64 %) and the button (the largest, 140 %, at 68 %).
+         * [QuickMenu.minDistanceDp] keeps a little gap on top of that.
+         */
+        val MENU_DISTANCE_RANGE = 70..100
         val DEFAULT_MENU_ACTIONS: List<Int> get() = QuickMenu.CHOICES
 
         /** The saved order of the quick menu's actions: the known ones as saved, any others after them. */

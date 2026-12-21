@@ -865,10 +865,6 @@ private fun BubbleBehaviour(refreshTick: Int, power: BubblePower, actions: Boole
     var menuActions by remember { mutableStateOf(initial.menuActions) }
     var menuOrder by remember { mutableStateOf(initial.menuOrder) }
     var menuDistance by remember { mutableFloatStateOf(initial.menuDistancePct.toFloat()) }
-    // With the quick menu, a tap opens it: its own action is not in use.
-    val gestures = listOf(if (menuOn) BubbleSettings.ACTION_NONE else tapAction, doubleTap, longPress)
-    val geminiChosen = BubbleSettings.ACTION_GEMINI in gestures ||
-        (menuOn && BubbleSettings.ACTION_GEMINI in menuActions)
     // Re-read on resume: the user may just have installed Gemini or changed the default assistant.
     val gemini = remember(refreshTick) { SystemChecks.gemini(context) }
 
@@ -908,8 +904,26 @@ private fun BubbleBehaviour(refreshTick: Int, power: BubblePower, actions: Boole
             }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Overline("Cử chỉ khác")
-                BubbleGestures(menuOn, doubleTap, longPress, geminiChosen, gemini, prefs,
+                BubbleGestures(menuOn, doubleTap, longPress, prefs,
                     onDoubleTap = { doubleTap = it }, onLongPress = { longPress = it })
+            }
+            // Whether Gemini can open, in its own section that says which gestures it is for.
+            val geminiUses = listOfNotNull(
+                "chạm nút nổi".takeIf { !menuOn && tapAction == BubbleSettings.ACTION_GEMINI },
+                "menu nhanh".takeIf { menuOn && BubbleSettings.ACTION_GEMINI in menuActions },
+                "chạm đúp".takeIf { doubleTap == BubbleSettings.ACTION_GEMINI },
+                "giữ nút nổi".takeIf { longPress == BubbleSettings.ACTION_GEMINI },
+            )
+            if (geminiUses.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Overline("Gemini")
+                    HaloCard {
+                        Column(Modifier.padding(RowPadding), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            RowText("Kiểm tra Gemini", "Đang dùng ở: " + geminiUses.joinToString(", "))
+                            GeminiReadiness(gemini)
+                        }
+                    }
+                }
             }
         }
         return
@@ -1025,8 +1039,6 @@ private fun BubbleGestures(
     menuOn: Boolean,
     doubleTap: Int,
     longPress: Int,
-    geminiChosen: Boolean,
-    gemini: GeminiStatus,
     prefs: SharedPreferences,
     onDoubleTap: (Int) -> Unit,
     onLongPress: (Int) -> Unit,
@@ -1048,12 +1060,6 @@ private fun BubbleGestures(
         ActionChoice("Giữ nút nổi", longPress) {
             onLongPress(it)
             prefs.edit().putInt(BubbleSettings.KEY_LONG_PRESS, it).apply()
-        }
-        if (geminiChosen) {
-            GroupDivider()
-            Column(Modifier.padding(RowPadding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                GeminiReadiness(gemini)
-            }
         }
         GroupDivider()
         RowText(
@@ -1119,7 +1125,7 @@ private fun GeminiReadiness(status: GeminiStatus) {
                 }
             }
         }
-        Hint("Bảng hiện ra là trợ lý đang chọn trong Google app: nếu thấy Google Assistant cũ, mở app Gemini và chuyển sang Gemini.")
+        Hint("Thao tác Gemini mở bảng của trợ lý đang chọn trong Google app. Nếu bảng hiện ra là Google Assistant cũ, mở app Gemini và chuyển sang Gemini.")
     }
 }
 
