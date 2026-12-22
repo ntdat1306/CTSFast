@@ -31,11 +31,16 @@ private fun TilesCard(refreshTick: Int) {
     val context = LocalContext.current
     LaunchedEffect(Unit) { QsTiles.enableAll(context) }
     val geminiProblem = remember(refreshTick) { SystemChecks.gemini(context).problem }
+    // Only the latest answer on screen: many taps would otherwise queue up their toasts.
+    val lastToast = remember { arrayOfNulls<Toast>(1) }
     HaloCard {
         QsTile.entries.forEachIndexed { index, tile ->
             if (index > 0) GroupDivider(start = 70.dp)
             val add = {
-                QsTiles.add(context, tile) { message -> Toast.makeText(context, message, Toast.LENGTH_LONG).show() }
+                QsTiles.add(context, tile) { message ->
+                    lastToast[0]?.cancel()
+                    lastToast[0] = Toast.makeText(context, message, Toast.LENGTH_LONG).also { it.show() }
+                }
             }
             Row(
                 Modifier.fillMaxWidth().clickable(onClick = add).padding(RowPadding),
