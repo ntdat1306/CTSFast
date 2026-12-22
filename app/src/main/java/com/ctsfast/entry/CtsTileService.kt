@@ -10,7 +10,7 @@ import com.ctsfast.trigger.TriggerSource
  * Quick Settings tile. Collapses the panel by launching [TriggerActivity], which waits the configured
  * tile delay before triggering. Long-press opens Settings via QS_TILE_PREFERENCES.
  */
-class CtsTileService : AppTileService(QsTile.CTS) {
+class CtsTileService : AppTileService() {
 
     override fun onStartListening() {
         super.onStartListening()

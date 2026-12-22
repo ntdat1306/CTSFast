@@ -17,7 +17,7 @@ import com.ctsfast.trigger.TAG
 import com.ctsfast.trigger.TriggerConfig
 
 /** Quick Settings tile "Dịch câu": opens the translate sheet over the app in use. */
-class TextTileService : AppTileService(QsTile.TEXT) {
+class TextTileService : AppTileService() {
     override fun onStartListening() {
         super.onStartListening()
         showIdle()
@@ -32,7 +32,7 @@ class TextTileService : AppTileService(QsTile.TEXT) {
 }
 
 /** Quick Settings tile "Gemini": the panel closes behind [GeminiActivity], which opens Gemini. */
-class GeminiTileService : AppTileService(QsTile.GEMINI) {
+class GeminiTileService : AppTileService() {
     override fun onStartListening() {
         super.onStartListening()
         showIdle()

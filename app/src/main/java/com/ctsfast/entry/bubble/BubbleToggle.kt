@@ -10,7 +10,7 @@ import android.service.quicksettings.Tile
 import android.util.Log
 import android.widget.Toast
 import com.ctsfast.entry.AppTileService
-import com.ctsfast.entry.QsTile
+import com.ctsfast.entry.QsTiles
 import com.ctsfast.settings.AppIcon
 import com.ctsfast.settings.SettingsActivity
 import com.ctsfast.settings.SettingsPage
@@ -44,7 +44,7 @@ class BubbleToggleActivity : Activity() {
 }
 
 /** QS tile showing and toggling the floating button state. */
-class BubbleTileService : AppTileService(QsTile.BUBBLE) {
+class BubbleTileService : AppTileService() {
     override fun onStartListening() {
         super.onStartListening()
         refresh()
@@ -83,7 +83,10 @@ class BubbleTileService : AppTileService(QsTile.BUBBLE) {
 class BubbleBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
-        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) AppIcon.dropUnpickedDefault(context)
+        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+            AppIcon.dropUnpickedDefault(context)
+            QsTiles.enableAll(context)
+        }
         if (!Bubble.isEnabled(context) || !BubbleSettings.load(context).startOnBoot) return
         Log.i(TAG, "restoring floating button after ${intent.action}")
         Bubble.start(context)

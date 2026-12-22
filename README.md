@@ -242,7 +242,7 @@ Trang chính, từ trên xuống: thẻ *Nút nổi* (quả cầu đúng màu đ
 | **Bong bóng** | Công tắc bật/tắt trên đầu trang; xem trước; dạng nút (bong bóng / thanh mép); mẫu bong bóng hoặc mẫu thanh mép (Kiểu 1–4); màu, màu chuyển, hiệu ứng kính, quầng sáng; kích thước, vị trí so với mép, độ đậm khi nghỉ, vị trí dọc, đặt lại vị trí; hành vi (quyền hiển thị nếu chưa cấp, ẩn khỏi ảnh chụp, hiện lại khi CTS đóng hoặc sau thời gian cố định, kéo xuống X để tắt, tự bật sau khi khởi động, thêm ô vào Trung tâm điều khiển, giữ nút nổi mở cài đặt hay bảng Gemini kèm kiểm tra Gemini đã sẵn sàng); mẹo giữ nút sống trên OriginOS |
 | **Trợ lý & Google app** | Trợ lý mặc định, tình trạng Google app, các nút mở cài đặt tương ứng |
 | **Khi gọi CTS** | Rung, delay khi mở app, delay của tile |
-| **Trung tâm điều khiển** | Thêm các ô Quick Settings; chỉ ghi *Đã thêm* khi hệ thống thật sự gọi tới ô (`AppTileService`). Android 15+: nút *Gỡ* tắt service của ô nên ô rời khỏi bảng, *Thêm* bật lại |
+| **Trung tâm điều khiển** | Bấm một mục để thêm ô Quick Settings đó; ô đã có thì hệ thống báo và app hiện thông báo |
 | **Lịch sử gọi CTS** | 20 lần gọi gần nhất |
 | **Hướng dẫn** | Các cách gọi CTS, cách mở Settings, cách đo độ trễ |
 | **Nâng cao** | Attribution tag, flags, khôi phục mặc định |

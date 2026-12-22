@@ -12,8 +12,6 @@ class ResetSettingsTest {
             assertTrue(key, ResetSettings.resetsConfig(key))
         }
         assertFalse(ResetSettings.resetsConfig("bubble_enabled"))
-        // Which tiles are in the panel is not a setting either.
-        assertFalse(ResetSettings.resetsConfig("tile_added_CTS"))
     }
 
     @Test
