@@ -19,7 +19,7 @@ internal enum class AppIcon(
     @param:StringRes val title: Int,
     @param:DrawableRes val preview: Int,
 ) {
-    GREEN("Green", R.string.app_icon_green, R.drawable.ic_preview_green),
+    WHITE_BLACK("WhiteBlack", R.string.app_icon_white_black, R.drawable.ic_preview_white_black),
     CREAM("Cream", R.string.app_icon_cream, R.drawable.ic_preview_cream),
     ORANGE("Orange", R.string.app_icon_orange, R.drawable.ic_preview_orange),
     SUNNY_YELLOW("SunnyYellow", R.string.app_icon_sunny_yellow, R.drawable.ic_preview_sunny_yellow),
@@ -39,10 +39,10 @@ internal enum class AppIcon(
     OLIVE("Olive", R.string.app_icon_olive, R.drawable.ic_preview_olive),
     HOT_PINK("HotPink", R.string.app_icon_hot_pink, R.drawable.ic_preview_hot_pink),
     LAVENDER("Lavender", R.string.app_icon_lavender, R.drawable.ic_preview_lavender),
+    GREEN("Green", R.string.app_icon_green, R.drawable.ic_preview_green),
     LIME("Lime", R.string.app_icon_lime, R.drawable.ic_preview_lime),
     BEIGE_BROWN("BeigeBrown", R.string.app_icon_beige_brown, R.drawable.ic_preview_beige_brown),
     BLACK_ORANGE("BlackOrange", R.string.app_icon_black_orange, R.drawable.ic_preview_black_orange),
-    WHITE_BLACK("WhiteBlack", R.string.app_icon_white_black, R.drawable.ic_preview_white_black),
     BLACK_WHITE("BlackWhite", R.string.app_icon_black_white, R.drawable.ic_preview_black_white),
     WHITE_PURPLE("WhitePurple", R.string.app_icon_white_purple, R.drawable.ic_preview_white_purple),
     ELECTRIC_BLUE_PINK("ElectricBluePink", R.string.app_icon_electric_blue_pink, R.drawable.ic_preview_electric_blue_pink),
@@ -54,7 +54,7 @@ internal enum class AppIcon(
 
     companion object {
         /** The alias enabled in the manifest. */
-        val DEFAULT = GREEN
+        val DEFAULT = WHITE_BLACK
 
         fun current(context: Context): AppIcon {
             val pm = context.packageManager

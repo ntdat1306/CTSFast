@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.ctsfast.entry.QsTiles
 import com.ctsfast.entry.bubble.BubbleSettings
 import com.ctsfast.entry.bubble.OverlayNoticeHider
 import com.ctsfast.translate.TranslateSettings
@@ -46,7 +47,7 @@ object ResetSettings {
     private val TRANSLATE_KEPT_WITH_KEYS = setOf("provider", "custom_url", "custom_headers", "custom_body", "custom_path")
 
     /** [key] of the trigger and bubble file is reset. */
-    fun resetsConfig(key: String): Boolean = key !in CONFIG_KEPT
+    fun resetsConfig(key: String): Boolean = key !in CONFIG_KEPT && !key.startsWith(QsTiles.KEY_ADDED_PREFIX)
 
     /** [key] of the AI file is reset; with [keepKeys], what connects to the AI is not. */
     fun resetsTranslate(key: String, keepKeys: Boolean): Boolean =

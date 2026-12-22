@@ -5,6 +5,8 @@
     <string name="tile_label">Circle to Search</string>
     <string name="shortcut_settings_short">Cài đặt</string>
     <string name="shortcut_settings_long">Cài đặt &amp; chẩn đoán</string>
+    <string name="text_tile_label">Dịch câu</string>
+    <string name="gemini_tile_label">Gemini</string>
     <string name="bubble_tile_label">Nút nổi CTS</string>
     <string name="shortcut_bubble_short">Bật/tắt nút nổi</string>
     <string name="shortcut_bubble_long">Bật/tắt nút nổi CTS</string>

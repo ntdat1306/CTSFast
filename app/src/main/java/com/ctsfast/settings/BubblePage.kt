@@ -8,7 +8,6 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas as NativeCanvas
 import android.os.Build
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
@@ -90,7 +89,6 @@ import com.ctsfast.entry.bubble.Bubble
 import com.ctsfast.entry.bubble.BubblePainter
 import com.ctsfast.entry.bubble.BubbleSettings
 import com.ctsfast.entry.bubble.OverlayNoticeHider
-import com.ctsfast.entry.bubble.QsTiles
 import com.ctsfast.translate.motionOff
 import com.ctsfast.trigger.TriggerConfig
 import kotlin.math.abs
@@ -1031,14 +1029,6 @@ private fun BubbleBehaviour(refreshTick: Int, power: BubblePower, actions: Boole
             },
             padding = RowPadding,
         )
-        if (QsTiles.canRequestAdd) {
-            GroupDivider()
-            NavRow("Thêm ô vào Trung tâm điều khiển", "Bật/tắt nút nổi ngay từ Quick Settings", onClick = {
-                QsTiles.requestAddBubbleTile(context) { message ->
-                    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
-                }
-            })
-        }
     }
 }
 

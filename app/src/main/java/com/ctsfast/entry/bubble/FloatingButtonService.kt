@@ -43,6 +43,7 @@ import androidx.compose.runtime.setValue
 import com.ctsfast.R
 import com.ctsfast.diagnostics.ProcessClock
 import com.ctsfast.diagnostics.SystemChecks
+import com.ctsfast.entry.GeminiPanel
 import com.ctsfast.entry.TriggerRunner
 import com.ctsfast.settings.SettingsActivity
 import com.ctsfast.settings.SettingsPage
@@ -677,29 +678,12 @@ class FloatingButtonService : Service() {
     }
 
     /**
-     * The Gemini panel ("Ask Gemini", with its Live button), as a long press of the power key opens it:
-     * the same binder call as CTS without the CTS entry point, from this warm process, so it is as
-     * fast as a tap. Checked first: without the Gemini app, the Google app or Google as the default
-     * assistant, a toast says what is missing and Settings opens on the Bubble page, whose Gemini
-     * card has the buttons to fix it. The button is not hidden: the panel captures the screen only
-     * when its "Ask about screen" chip is tapped, later.
+     * [GeminiPanel] from this warm process, so it is as fast as a tap. When something is missing,
+     * Settings opens on the Bubble page, whose Gemini card has the buttons to fix it. The button is
+     * not hidden: the panel captures the screen only when its "Ask about screen" chip is tapped, later.
      */
     private fun openGemini() {
-        val t0 = SystemClock.uptimeMillis()
-        val problem = SystemChecks.gemini(this).problem
-        if (problem != null) {
-            Log.w(TAG, "gemini: not ready: $problem")
-            Toast.makeText(this, "Không gọi được Gemini: $problem. Xem Cài đặt → Bong bóng → Hành vi.", Toast.LENGTH_LONG).show()
-            openSettings()
-            return
-        }
-        val config = TriggerConfig.load(this)
-        val o = CtsTrigger.showAssistant(config.flags, config.attributionTag)
-        CtsTrigger.flushResolveLog()
-        Log.i(TAG, "gemini: ok=${o.success} t1-t0=${o.t1 - t0}ms (resolve=${o.resolveMs}) t2-t1=${o.t2 - o.t1}ms")
-        if (!o.success) {
-            Toast.makeText(this, "Không gọi được Gemini. Kiểm tra trợ lý mặc định là Google và cập nhật Google app.", Toast.LENGTH_LONG).show()
-        }
+        if (!GeminiPanel.open(this, delayMs = 0, fix = "Xem Cài đặt → Bong bóng → Thao tác.")) openSettings()
     }
 
     /**

@@ -1,18 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.ctsfast.entry.bubble
 
-import android.annotation.SuppressLint
 import android.app.Activity
-import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
 import android.service.quicksettings.Tile
-import android.service.quicksettings.TileService
 import android.util.Log
 import android.widget.Toast
+import com.ctsfast.entry.AppTileService
+import com.ctsfast.entry.QsTile
 import com.ctsfast.settings.AppIcon
 import com.ctsfast.settings.SettingsActivity
 import com.ctsfast.settings.SettingsPage
@@ -46,13 +44,12 @@ class BubbleToggleActivity : Activity() {
 }
 
 /** QS tile showing and toggling the floating button state. */
-class BubbleTileService : TileService() {
+class BubbleTileService : AppTileService(QsTile.BUBBLE) {
     override fun onStartListening() {
         super.onStartListening()
         refresh()
     }
 
-    @SuppressLint("StartActivityAndCollapseDeprecated")
     override fun onClick() {
         super.onClick()
         if (Bubble.isRunning) {
@@ -68,13 +65,7 @@ class BubbleTileService : TileService() {
             refresh(running = true)
             return
         }
-        val intent = Intent(this, BubbleToggleActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startActivityAndCollapse(PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE))
-        } else {
-            @Suppress("DEPRECATION")
-            startActivityAndCollapse(intent)
-        }
+        open(Intent(this, BubbleToggleActivity::class.java))
     }
 
     private fun refresh(running: Boolean = Bubble.isRunning) {

@@ -243,6 +243,10 @@ private fun HomeMenu(status: HomeStatus, onNavigate: (SettingsPage?) -> Unit) {
                     "${if (config.vibrate) "Rung nhẹ" else "Không rung"} · chờ ô ${config.tileDelayMs} ms",
                 ) { onNavigate(SettingsPage.TRIGGER) },
                 MenuEntry(
+                    R.drawable.ic_halo_tiles, true, SettingsPage.TILES.title,
+                    "Thêm ô CTS, Dịch câu, Gemini, Nút nổi",
+                ) { onNavigate(SettingsPage.TILES) },
+                MenuEntry(
                     R.drawable.ic_halo_palette, true, SettingsPage.APPEARANCE.title,
                     appearanceSummary(),
                 ) { onNavigate(SettingsPage.APPEARANCE) },

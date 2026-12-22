@@ -127,7 +127,7 @@ Nhiều app ngân hàng Việt Nam từ chối chạy khi có dịch vụ trợ 
   - kéo nút xuống dấu X ở cuối màn hình (xem trên; nếu công tắc *Kéo xuống dấu X để tắt* đang bật);
   - nút *Tắt* trên thông báo;
   - ô *Nút nổi CTS* trong Quick Settings / Trung tâm điều khiển: bấm để bật hoặc tắt. Khi bật, app thử khởi động nút ngay tại chỗ (bảng điều khiển vẫn mở); chỉ khi hệ thống không cho thì mới qua một màn hình ẩn (bảng điều khiển sẽ thu lại).
-    - Thêm ô nhanh: Settings → *Bong bóng* → *Hành vi* → *Thêm ô vào Trung tâm điều khiển*. Nút này dùng `StatusBarManager.requestAddTileService` (Android 13+); hệ thống hiện hộp thoại "Thêm ô?" và bạn chỉ cần đồng ý.
+    - Thêm ô nhanh: Settings → *Trung tâm điều khiển*, có 4 ô: *Circle to Search*, *Dịch câu*, *Gemini*, *Nút nổi CTS*. Nút này dùng `StatusBarManager.requestAddTileService` (Android 13+); hệ thống hiện hộp thoại "Thêm ô?" và bạn chỉ cần đồng ý.
     - Nếu ROM không hỗ trợ hộp thoại này: mở Trung tâm điều khiển → biểu tượng bút (chỉnh sửa) → tìm ô *Nút nổi CTS* (hoặc *Circle to Search*) rồi kéo lên. Trên OriginOS, ô của app bên thứ ba có thể nằm ở cuối danh sách; nếu không thấy, hãy mở app một lần hoặc khởi động lại máy.
   - giữ icon app → *Bật/tắt nút nổi*;
   - công tắc trong Settings.
@@ -242,6 +242,7 @@ Trang chính, từ trên xuống: thẻ *Nút nổi* (quả cầu đúng màu đ
 | **Bong bóng** | Công tắc bật/tắt trên đầu trang; xem trước; dạng nút (bong bóng / thanh mép); mẫu bong bóng hoặc mẫu thanh mép (Kiểu 1–4); màu, màu chuyển, hiệu ứng kính, quầng sáng; kích thước, vị trí so với mép, độ đậm khi nghỉ, vị trí dọc, đặt lại vị trí; hành vi (quyền hiển thị nếu chưa cấp, ẩn khỏi ảnh chụp, hiện lại khi CTS đóng hoặc sau thời gian cố định, kéo xuống X để tắt, tự bật sau khi khởi động, thêm ô vào Trung tâm điều khiển, giữ nút nổi mở cài đặt hay bảng Gemini kèm kiểm tra Gemini đã sẵn sàng); mẹo giữ nút sống trên OriginOS |
 | **Trợ lý & Google app** | Trợ lý mặc định, tình trạng Google app, các nút mở cài đặt tương ứng |
 | **Khi gọi CTS** | Rung, delay khi mở app, delay của tile |
+| **Trung tâm điều khiển** | Thêm các ô Quick Settings; ô nào hệ thống báo đã có thì ghi *Đã thêm* (`AppTileService`) |
 | **Lịch sử gọi CTS** | 20 lần gọi gần nhất |
 | **Hướng dẫn** | Các cách gọi CTS, cách mở Settings, cách đo độ trễ |
 | **Nâng cao** | Attribution tag, flags, khôi phục mặc định |
@@ -254,7 +255,7 @@ Các tuỳ chọn:
 - Rung nhẹ khi thành công (`EFFECT_CLICK`), **mặc định tắt**.
 - Attribution tag (mặc định `hyperOS_home`, để trống nghĩa là `null`) và flags (mặc định 7).
 - Nút *Thử mở CTS* (trước đây là *Test trigger*).
-- **Icon app** (*Giao diện* → *Icon app*): 30 màu, mặc định *Xanh lá*. Mỗi icon là một `activity-alias` của `TriggerActivity` trong manifest, chỉ một alias được bật; `AppIcon.apply` đổi alias bằng `PackageManager` với `DONT_KILL_APP` nên nút nổi không bị tắt. Hệ thống tự nhớ alias đang bật, cập nhật app không mất lựa chọn. *Đặt lại cài đặt* đưa icon về *Xanh lá*. Đổi icon mặc định ở bản sau thì `dropUnpickedDefault` (chạy sau khi cập nhật) tắt icon mặc định mới nếu người dùng đã chọn icon khác, để không hiện hai icon.
+- **Icon app** (*Giao diện* → *Icon app*): 30 màu, mặc định *Trắng đen*. Mỗi icon là một `activity-alias` của `TriggerActivity` trong manifest, chỉ một alias được bật; `AppIcon.apply` đổi alias bằng `PackageManager` với `DONT_KILL_APP` nên nút nổi không bị tắt. Hệ thống tự nhớ alias đang bật, cập nhật app không mất lựa chọn. *Đặt lại cài đặt* đưa icon về *Trắng đen*. Đổi icon mặc định ở bản sau thì `dropUnpickedDefault` (chạy sau khi cập nhật) tắt icon mặc định mới nếu người dùng đã chọn icon khác, để không hiện hai icon.
 - Các cách mở Settings: giữ icon → *Cài đặt* (app shortcut), giữ tile, hoặc chạm thông báo của nút nổi.
 
 ## Giấy phép
