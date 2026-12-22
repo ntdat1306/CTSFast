@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -16,6 +17,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.ctsfast.diagnostics.SystemChecks
 import com.ctsfast.entry.QsTile
 import com.ctsfast.entry.QsTiles
@@ -33,6 +36,9 @@ private fun TilesCard(refreshTick: Int) {
     val geminiProblem = remember(refreshTick) { SystemChecks.gemini(context).problem }
     // Only the latest answer on screen: many taps would otherwise queue up their toasts.
     val lastToast = remember { arrayOfNulls<Toast>(1) }
+    // The system draws a toast and keeps it after the page, even the app, is gone: take it along.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { lastToast[0]?.cancel() }
+    DisposableEffect(Unit) { onDispose { lastToast[0]?.cancel() } }
     HaloCard {
         QsTile.entries.forEachIndexed { index, tile ->
             if (index > 0) GroupDivider(start = 70.dp)
