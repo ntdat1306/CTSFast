@@ -27,7 +27,7 @@
     <application
         android:name=".CtsApp"
         android:allowBackup="false"
-        android:icon="@mipmap/ic_launcher_lime"
+        android:icon="@mipmap/ic_launcher_green"
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:usesCleartextTraffic="true"
@@ -332,7 +332,7 @@
         </activity-alias>
         <activity-alias
             android:name=".icon.Green"
-            android:enabled="false"
+            android:enabled="true"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_green"
             android:label="@string/app_name"
@@ -347,7 +347,7 @@
         </activity-alias>
         <activity-alias
             android:name=".icon.Lime"
-            android:enabled="true"
+            android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_lime"
             android:label="@string/app_name"
@@ -546,6 +546,24 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Floating edge button that opens Circle to Search when tapped" />
+        </service>
+
+        <!-- Optional (Notification access): snoozes the system's "displaying over other apps" notice.
+             The filter leaves out every kind but the silent one that notice is (Android 12+). -->
+        <service
+            android:name=".entry.bubble.OverlayNoticeHider"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.notification.default_filter_types"
+                android:value="silent" />
+            <meta-data
+                android:name="android.service.notification.disabled_filter_types"
+                android:value="conversations|alerting|ongoing" />
         </service>
 
         <activity

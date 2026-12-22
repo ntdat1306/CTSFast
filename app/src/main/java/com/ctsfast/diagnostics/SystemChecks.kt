@@ -4,6 +4,7 @@ package com.ctsfast.diagnostics
 import android.Manifest
 import android.app.AppOpsManager
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -234,6 +235,21 @@ object SystemChecks {
             Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS),
             Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
         )
+    }
+
+    /** Notification access for [listener], granted by the user in Settings. */
+    fun openNotificationAccessSettings(context: Context, listener: ComponentName) {
+        val list = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            context.startFirst(
+                // Straight to this app's switch.
+                Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+                    .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, listener.flattenToString()),
+                list,
+            )
+        } else {
+            context.startFirst(list)
+        }
     }
 
     private fun Context.startFirst(vararg intents: Intent) {

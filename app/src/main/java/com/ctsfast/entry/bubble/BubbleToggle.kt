@@ -13,6 +13,7 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import android.util.Log
 import android.widget.Toast
+import com.ctsfast.settings.AppIcon
 import com.ctsfast.settings.SettingsActivity
 import com.ctsfast.settings.SettingsPage
 import com.ctsfast.trigger.TAG
@@ -84,10 +85,14 @@ class BubbleTileService : TileService() {
     }
 }
 
-/** Brings the floating button back after a reboot or an app update, if the user left it on. */
+/**
+ * Brings the floating button back after a reboot or an app update, if the user left it on, and keeps
+ * a single app icon when the update changed the default one.
+ */
 class BubbleBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) AppIcon.dropUnpickedDefault(context)
         if (!Bubble.isEnabled(context) || !BubbleSettings.load(context).startOnBoot) return
         Log.i(TAG, "restoring floating button after ${intent.action}")
         Bubble.start(context)

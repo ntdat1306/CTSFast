@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.ctsfast.entry.bubble.BubbleSettings
+import com.ctsfast.entry.bubble.OverlayNoticeHider
 import com.ctsfast.translate.TranslateSettings
 import com.ctsfast.trigger.TriggerConfig
 
@@ -62,6 +63,7 @@ object ResetSettings {
         // The look is kept with the config: read it again, so the screens drawn next follow it.
         Appearance.reload(context)
         AppIcon.apply(context, AppIcon.DEFAULT)
+        OverlayNoticeHider.sync(context)
     }
 }
 

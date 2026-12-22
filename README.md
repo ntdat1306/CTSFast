@@ -142,6 +142,7 @@ Nhiều app ngân hàng Việt Nam từ chối chạy khi có dịch vụ trợ 
     - Nếu từ CTS bạn mở một trang ngay trong Google app, app coi như CTS vẫn mở và nút chờ tới khi bạn rời Google app.
     - Không dùng thanh trạng thái/điều hướng để nhận biết được, vì chúng vẫn hiện khi CTS mở.
   - Nếu gọi CTS thất bại, nút hiện lại ngay (không chờ).
+- **Ẩn thông báo hiển thị trên ứng dụng khác** (*Hành vi*, mặc định tắt): thông báo này do Android đăng, không vuốt bỏ được và kênh của nó cũng không tắt được. `OverlayNoticeHider` (`NotificationListenerService`, cần quyền *truy cập thông báo*) hoãn đúng thông báo đó, mỗi lần 1 ngày (Android không cho huỷ hoãn, nên tắt tuỳ chọn thì tối đa 1 ngày sau thông báo mới hiện lại). Manifest loại các nhóm tin nhắn, cảnh báo và đang diễn ra (Android 12+), và listener chỉ được bind khi cả tuỳ chọn lẫn nút nổi đang bật. Android 13+ có thể đòi *Cho phép chế độ cài đặt bị hạn chế* trong Thông tin app vì app không cài từ cửa hàng.
 - **Tự bật lại** sau khi khởi động lại máy hoặc cập nhật app, nếu lần trước bạn để nút bật. Trên OriginOS cần bật *Tự khởi động* cho CTS Fast thì tính năng này mới chạy.
   - Nếu hệ thống buộc dừng app (force-stop, OriginOS dọn dẹp), nút sẽ tự bật lại vào lần tới bạn mở CTS bằng icon hoặc tile, hoặc mở Settings. Lúc đó app đang ở foreground nên Android cho phép khởi động lại service.
   - Từ Android 15, hệ thống gửi lại `BOOT_COMPLETED` khi app vừa bị buộc dừng được mở lại. App cũng thử bật lại nút từ tín hiệu này, nhưng đôi khi Android không cho; app chỉ ghi một dòng cảnh báo rồi chờ lần mở tiếp theo.
@@ -253,7 +254,7 @@ Các tuỳ chọn:
 - Rung nhẹ khi thành công (`EFFECT_CLICK`), **mặc định tắt**.
 - Attribution tag (mặc định `hyperOS_home`, để trống nghĩa là `null`) và flags (mặc định 7).
 - Nút *Thử mở CTS* (trước đây là *Test trigger*).
-- **Icon app** (*Giao diện* → *Icon app*): 30 màu, mặc định *Chanh*. Mỗi icon là một `activity-alias` của `TriggerActivity` trong manifest, chỉ một alias được bật; `AppIcon.apply` đổi alias bằng `PackageManager` với `DONT_KILL_APP` nên nút nổi không bị tắt. Hệ thống tự nhớ alias đang bật, cập nhật app không mất lựa chọn. *Đặt lại cài đặt* đưa icon về *Chanh*.
+- **Icon app** (*Giao diện* → *Icon app*): 30 màu, mặc định *Xanh lá*. Mỗi icon là một `activity-alias` của `TriggerActivity` trong manifest, chỉ một alias được bật; `AppIcon.apply` đổi alias bằng `PackageManager` với `DONT_KILL_APP` nên nút nổi không bị tắt. Hệ thống tự nhớ alias đang bật, cập nhật app không mất lựa chọn. *Đặt lại cài đặt* đưa icon về *Xanh lá*. Đổi icon mặc định ở bản sau thì `dropUnpickedDefault` (chạy sau khi cập nhật) tắt icon mặc định mới nếu người dùng đã chọn icon khác, để không hiện hai icon.
 - Các cách mở Settings: giữ icon → *Cài đặt* (app shortcut), giữ tile, hoặc chạm thông báo của nút nổi.
 
 ## Giấy phép

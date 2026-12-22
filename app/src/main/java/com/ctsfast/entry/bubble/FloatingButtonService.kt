@@ -158,6 +158,7 @@ class FloatingButtonService : Service() {
             return START_NOT_STICKY
         }
         if (view == null) addButton()
+        OverlayNoticeHider.sync(this)
         return START_STICKY
     }
 
@@ -178,6 +179,7 @@ class FloatingButtonService : Service() {
         halo = null
         target?.detach()
         target = null
+        OverlayNoticeHider.sync(this)
         super.onDestroy()
     }
 

@@ -19,7 +19,7 @@ internal enum class AppIcon(
     @param:StringRes val title: Int,
     @param:DrawableRes val preview: Int,
 ) {
-    LIME("Lime", R.string.app_icon_lime, R.drawable.ic_preview_lime),
+    GREEN("Green", R.string.app_icon_green, R.drawable.ic_preview_green),
     CREAM("Cream", R.string.app_icon_cream, R.drawable.ic_preview_cream),
     ORANGE("Orange", R.string.app_icon_orange, R.drawable.ic_preview_orange),
     SUNNY_YELLOW("SunnyYellow", R.string.app_icon_sunny_yellow, R.drawable.ic_preview_sunny_yellow),
@@ -39,7 +39,7 @@ internal enum class AppIcon(
     OLIVE("Olive", R.string.app_icon_olive, R.drawable.ic_preview_olive),
     HOT_PINK("HotPink", R.string.app_icon_hot_pink, R.drawable.ic_preview_hot_pink),
     LAVENDER("Lavender", R.string.app_icon_lavender, R.drawable.ic_preview_lavender),
-    GREEN("Green", R.string.app_icon_green, R.drawable.ic_preview_green),
+    LIME("Lime", R.string.app_icon_lime, R.drawable.ic_preview_lime),
     BEIGE_BROWN("BeigeBrown", R.string.app_icon_beige_brown, R.drawable.ic_preview_beige_brown),
     BLACK_ORANGE("BlackOrange", R.string.app_icon_black_orange, R.drawable.ic_preview_black_orange),
     WHITE_BLACK("WhiteBlack", R.string.app_icon_white_black, R.drawable.ic_preview_white_black),
@@ -54,7 +54,7 @@ internal enum class AppIcon(
 
     companion object {
         /** The alias enabled in the manifest. */
-        val DEFAULT = LIME
+        val DEFAULT = GREEN
 
         fun current(context: Context): AppIcon {
             val pm = context.packageManager
@@ -63,7 +63,22 @@ internal enum class AppIcon(
             } ?: DEFAULT
         }
 
+        /**
+         * Turns [DEFAULT] off when another icon is picked. A release that changes the default enables
+         * the new one in its manifest, also for a user who had picked another: without this the
+         * launcher would show both. Called after an app update, and before a change.
+         */
+        fun dropUnpickedDefault(context: Context) {
+            if (current(context) == DEFAULT) return
+            val pm = context.packageManager
+            val default = DEFAULT.component(context)
+            if (pm.getComponentEnabledSetting(default) == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT) {
+                pm.setComponentEnabledSetting(default, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
+            }
+        }
+
         fun apply(context: Context, icon: AppIcon) {
+            dropUnpickedDefault(context)
             val old = current(context)
             if (old == icon) return
             val pm = context.packageManager

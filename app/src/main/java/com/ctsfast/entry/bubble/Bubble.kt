@@ -103,6 +103,8 @@ data class BubbleSettings(
         const val KEY_RESTORE_MS = "bubble_restore_ms"
         const val KEY_RESTORE_ON_CTS_CLOSE = "bubble_restore_on_cts_close"
         const val KEY_START_ON_BOOT = "bubble_start_on_boot"
+        /** See [OverlayNoticeHider]. */
+        const val KEY_HIDE_OVERLAY_NOTICE = "bubble_hide_overlay_notice"
         const val KEY_EDGE_HIDE = "bubble_edge_hide_pct"
         const val KEY_DRAG_DISMISS = "bubble_drag_dismiss"
         const val KEY_GRADIENT = "bubble_gradient"
@@ -498,6 +500,8 @@ data class BubbleSettings(
         /** On by default; without Usage access the button simply keeps using [restoreMs]. */
         const val DEFAULT_RESTORE_ON_CTS_CLOSE = true
         const val DEFAULT_START_ON_BOOT = true
+        /** Off: it needs Notification access. */
+        const val DEFAULT_HIDE_OVERLAY_NOTICE = false
         const val DEFAULT_EDGE_HIDE = -5
         const val DEFAULT_DRAG_DISMISS = true
         const val DEFAULT_SHOW_HINTS = false

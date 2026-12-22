@@ -89,6 +89,7 @@ import com.ctsfast.entry.bubble.Blob
 import com.ctsfast.entry.bubble.Bubble
 import com.ctsfast.entry.bubble.BubblePainter
 import com.ctsfast.entry.bubble.BubbleSettings
+import com.ctsfast.entry.bubble.OverlayNoticeHider
 import com.ctsfast.entry.bubble.QsTiles
 import com.ctsfast.translate.motionOff
 import com.ctsfast.trigger.TriggerConfig
@@ -1018,6 +1019,8 @@ private fun BubbleBehaviour(refreshTick: Int, power: BubblePower, actions: Boole
             padding = RowPadding,
         )
         GroupDivider()
+        OverlayNoticeRow(refreshTick)
+        GroupDivider()
         SwitchRow(
             title = "Tự bật sau khi khởi động",
             subtitle = "Chỉ khi lần trước đang bật",
@@ -1037,6 +1040,62 @@ private fun BubbleBehaviour(refreshTick: Int, power: BubblePower, actions: Boole
             })
         }
     }
+}
+
+/**
+ * Hides Android's own "displaying over other apps" notification (see [OverlayNoticeHider]). Turning it
+ * on without Notification access opens that screen, and finishes when the user comes back with it.
+ */
+@Composable
+private fun OverlayNoticeRow(refreshTick: Int) {
+    val context = LocalContext.current
+    val prefs = remember { TriggerConfig.prefs(context) }
+    val granted = remember(refreshTick) { OverlayNoticeHider.accessGranted(context) }
+    var on by remember {
+        mutableStateOf(prefs.getBoolean(BubbleSettings.KEY_HIDE_OVERLAY_NOTICE, BubbleSettings.DEFAULT_HIDE_OVERLAY_NOTICE))
+    }
+    var pending by remember { mutableStateOf(false) }
+    // Came back without the access: Android 13+ blocks it for apps not installed from a store.
+    var refused by remember { mutableStateOf(false) }
+    fun save(value: Boolean) {
+        on = value
+        prefs.edit().putBoolean(BubbleSettings.KEY_HIDE_OVERLAY_NOTICE, value).apply()
+        OverlayNoticeHider.sync(context)
+    }
+    fun ask() {
+        pending = true
+        SystemChecks.openNotificationAccessSettings(context, OverlayNoticeHider.component(context))
+    }
+    LaunchedEffect(refreshTick) {
+        if (granted) refused = false
+        if (pending) {
+            pending = false
+            if (granted) save(true) else refused = true
+        }
+    }
+    SwitchRow(
+        title = "Ẩn thông báo hiển thị trên ứng dụng khác",
+        subtitle = if (on) "Chỉ ẩn thông báo này, không đọc thông báo khác" else "Android tự hiện khi nút nổi bật. Cần quyền truy cập thông báo",
+        checked = on,
+        onChange = { wanted -> if (wanted && !granted) ask() else save(wanted) },
+        padding = RowPadding,
+        extra = when {
+            granted -> null
+            refused && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> {
+                {
+                    Hint("Máy không cho bật? Mở Thông tin app → ⋮ → Cho phép chế độ cài đặt bị hạn chế, rồi bật lại.")
+                    SmallTonalButton("Thông tin app") { SystemChecks.openAppDetails(context, context.packageName) }
+                }
+            }
+            on -> {
+                {
+                    StatusChip("Chưa cấp quyền truy cập thông báo", Tone.WARNING)
+                    SmallTonalButton("Cấp quyền") { ask() }
+                }
+            }
+            else -> null
+        },
+    )
 }
 
 /**
