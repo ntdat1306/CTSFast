@@ -14,7 +14,7 @@ Cơ chế gọi CTS lấy từ [MiCTS](https://github.com/parallelcc/MiCTS) (GPL
 | Package | Nội dung |
 |---|---|
 | `trigger/` | `CtsTrigger`: resolve và cache binder, proxy, `Method`; chọn overload `showSessionFromSession` lúc chạy. Ngoài ra có `TriggerConfig` (SharedPreferences) và `TriggerSource` |
-| `entry/` | `TriggerActivity` (LAUNCHER, `Theme.NoDisplay`), `CtsTileService`, `bubble/` (nút nổi), `TriggerRunner` (luồng chung, đo đạc, rung, toast) |
+| `entry/` | `TriggerActivity` (`Theme.NoDisplay`, launcher mở qua các alias `.icon.*`), `CtsTileService`, `bubble/` (nút nổi), `TriggerRunner` (luồng chung, đo đạc, rung, toast) |
 | `settings/` | `SettingsActivity` và `SettingsScreen` viết bằng Compose. Chỉ dùng cho cài đặt, không nằm trên đường trigger |
 | `diagnostics/` | `ProcessClock` (mốc thời gian, cold/warm), `TriggerHistory` (20 lần gần nhất), `SystemChecks` (trợ lý mặc định, Google app, pin) |
 
@@ -253,6 +253,7 @@ Các tuỳ chọn:
 - Rung nhẹ khi thành công (`EFFECT_CLICK`), **mặc định tắt**.
 - Attribution tag (mặc định `hyperOS_home`, để trống nghĩa là `null`) và flags (mặc định 7).
 - Nút *Thử mở CTS* (trước đây là *Test trigger*).
+- **Icon app** (*Giao diện* → *Icon app*): 30 màu, mặc định *Chanh*. Mỗi icon là một `activity-alias` của `TriggerActivity` trong manifest, chỉ một alias được bật; `AppIcon.apply` đổi alias bằng `PackageManager` với `DONT_KILL_APP` nên nút nổi không bị tắt. Hệ thống tự nhớ alias đang bật, cập nhật app không mất lựa chọn. *Đặt lại cài đặt* đưa icon về *Chanh*.
 - Các cách mở Settings: giữ icon → *Cài đặt* (app shortcut), giữ tile, hoặc chạm thông báo của nút nổi.
 
 ## Giấy phép

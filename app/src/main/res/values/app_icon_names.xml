@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_icon_cream">Kem</string>
+    <string name="app_icon_orange">Cam</string>
+    <string name="app_icon_sunny_yellow">Vàng nắng</string>
+    <string name="app_icon_cobalt_blue">Xanh cobalt</string>
+    <string name="app_icon_moss_green">Xanh rêu</string>
+    <string name="app_icon_mint">Bạc hà</string>
+    <string name="app_icon_blush_pink">Hồng phấn</string>
+    <string name="app_icon_wine_red">Đỏ rượu</string>
+    <string name="app_icon_sky_blue">Xanh trời</string>
+    <string name="app_icon_black_yellow">Đen vàng</string>
+    <string name="app_icon_white_blue">Trắng xanh</string>
+    <string name="app_icon_turquoise">Ngọc lam</string>
+    <string name="app_icon_indigo">Tím than</string>
+    <string name="app_icon_stone_gray">Xám đá</string>
+    <string name="app_icon_navy_orange">Xanh than cam</string>
+    <string name="app_icon_plum_orange">Tím mận cam</string>
+    <string name="app_icon_olive">Ô liu</string>
+    <string name="app_icon_hot_pink">Hồng đậm</string>
+    <string name="app_icon_lavender">Oải hương</string>
+    <string name="app_icon_green">Xanh lá</string>
+    <string name="app_icon_lime">Chanh</string>
+    <string name="app_icon_beige_brown">Be nâu</string>
+    <string name="app_icon_black_orange">Đen cam</string>
+    <string name="app_icon_white_black">Trắng đen</string>
+    <string name="app_icon_black_white">Đen trắng</string>
+    <string name="app_icon_white_purple">Trắng tím</string>
+    <string name="app_icon_electric_blue_pink">Xanh điện hồng</string>
+    <string name="app_icon_teal_coral">Ngọc san hô</string>
+    <string name="app_icon_yellow_purple">Vàng tím</string>
+    <string name="app_icon_pink_blue">Hồng xanh</string>
+</resources>

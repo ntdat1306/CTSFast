@@ -61,6 +61,7 @@ object ResetSettings {
         }
         // The look is kept with the config: read it again, so the screens drawn next follow it.
         Appearance.reload(context)
+        AppIcon.apply(context, AppIcon.DEFAULT)
     }
 }
 
@@ -81,7 +82,7 @@ private fun ResetCard(onNavigate: (SettingsPage?) -> Unit) {
         Section("Về mặc định", spacing = 10.dp) {
             ResetLine("Bong bóng: kiểu dáng, thao tác, hành vi")
             ResetLine("Dịch câu và ngữ cảnh")
-            ResetLine("Nhà cung cấp AI, giao diện")
+            ResetLine("Nhà cung cấp AI, giao diện, icon app")
             ResetLine("Khi gọi CTS, Nâng cao")
         }
         Section("Giữ nguyên", spacing = 10.dp) {

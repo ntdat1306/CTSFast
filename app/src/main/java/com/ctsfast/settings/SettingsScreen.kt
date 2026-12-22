@@ -59,6 +59,7 @@ enum class SettingsPage(val title: String, val parent: SettingsPage? = null) {
     ASSISTANT("Trợ lý & Google app"),
     TRIGGER("Khi gọi CTS"),
     APPEARANCE("Giao diện"),
+    APP_ICON("Icon app", APPEARANCE),
     HISTORY("Lịch sử gọi CTS"),
     ADVANCED("Nâng cao"),
     GUIDE("Hướng dẫn"),
@@ -114,7 +115,8 @@ fun SettingsScreen(
                     SettingsPage.TEXT_TRANSLATE -> translatePage()
                     SettingsPage.ASSISTANT -> assistantPage(refreshTick)
                     SettingsPage.TRIGGER -> triggerPage()
-                    SettingsPage.APPEARANCE -> appearancePage()
+                    SettingsPage.APPEARANCE -> appearancePage(onNavigate)
+                    SettingsPage.APP_ICON -> appIconPage()
                     SettingsPage.HISTORY -> historyPage(refreshTick)
                     SettingsPage.ADVANCED -> advancedPage()
                     SettingsPage.GUIDE -> guidePage(onNavigate)
