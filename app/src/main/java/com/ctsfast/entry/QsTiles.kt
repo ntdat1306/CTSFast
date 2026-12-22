@@ -7,6 +7,7 @@ import android.app.StatusBarManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.service.quicksettings.Tile
@@ -40,13 +41,42 @@ object QsTiles {
     const val KEY_ADDED_PREFIX = "tile_added_"
 
     /**
-     * Whether [tile] is in the panel, as far as the system has told us ([AppTileService]): there is no
-     * way to ask. A tile added before the app kept track counts once the panel has been opened.
+     * Android has no call to take a tile out, but its panel drops a tile whose service is disabled, and
+     * an app may disable its own. Android 15's panel does that at once; older ones are not relied on.
+     */
+    val canRemove: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
+
+    /**
+     * Whether [tile] is in the panel: only the system calling the tile itself ([AppTileService]) counts.
+     * Its answer to [requestAdd] does not: some phones say "added" or "already there" with no tile to
+     * be seen. A tile added before the app kept track counts once the panel has been opened.
      */
     fun isAdded(context: Context, tile: QsTile): Boolean =
         TriggerConfig.prefs(context).getBoolean(KEY_ADDED_PREFIX + tile.name, false)
 
+    /** Takes [tile] out of the panel, and out of its editor, until [requestAdd] brings it back. */
+    fun remove(context: Context, tile: QsTile) {
+        setEnabled(context, tile, false)
+        setAdded(context, tile, false)
+    }
+
+    private fun isEnabled(context: Context, tile: QsTile): Boolean =
+        context.packageManager.getComponentEnabledSetting(ComponentName(context, tile.service)) !=
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+
+    private fun setEnabled(context: Context, tile: QsTile, enabled: Boolean) {
+        if (isEnabled(context, tile) == enabled) return
+        Log.i(TAG, "tile ${tile.name} service enabled=$enabled")
+        context.packageManager.setComponentEnabledSetting(
+            ComponentName(context, tile.service),
+            if (enabled) PackageManager.COMPONENT_ENABLED_STATE_DEFAULT else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+            PackageManager.DONT_KILL_APP,
+        )
+    }
+
     internal fun setAdded(context: Context, tile: QsTile, added: Boolean) {
+        // A late call from a panel that is still letting go of a removed tile.
+        if (added && !isEnabled(context, tile)) return
         if (isAdded(context, tile) != added) {
             TriggerConfig.prefs(context).edit().putBoolean(KEY_ADDED_PREFIX + tile.name, added).apply()
         }
@@ -58,6 +88,7 @@ object QsTiles {
      */
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     fun requestAdd(context: Context, tile: QsTile, onResult: (String) -> Unit) {
+        setEnabled(context, tile, true)
         val label = context.getString(tile.label)
         val manual = "Máy không hỗ trợ thêm tự động. Hãy mở Trung tâm điều khiển → bút chỉnh sửa → tìm ô \"$label\""
         val sbm = context.getSystemService(StatusBarManager::class.java)
@@ -75,14 +106,9 @@ object QsTiles {
                 Log.i(TAG, "requestAddTileService ${tile.name} result=$result")
                 onResult(
                     when (result) {
-                        StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED -> {
-                            setAdded(context, tile, true)
-                            "Đã thêm ô \"$label\" vào Trung tâm điều khiển"
-                        }
-                        StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED -> {
-                            setAdded(context, tile, true)
-                            "Ô \"$label\" đã có trong Trung tâm điều khiển"
-                        }
+                        StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED,
+                        StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED ->
+                            "Mở Trung tâm điều khiển để xem ô \"$label\". Nếu không thấy: bút chỉnh sửa → kéo ô vào"
                         StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED -> "Chưa thêm ô"
                         // Error codes (>= 1000): e.g. the ROM's status bar does not support the prompt.
                         else -> manual
@@ -100,16 +126,19 @@ object QsTiles {
 abstract class AppTileService(private val tile: QsTile) : TileService() {
     override fun onTileAdded() {
         super.onTileAdded()
+        Log.i(TAG, "tile ${tile.name} added")
         QsTiles.setAdded(this, tile, true)
     }
 
     override fun onTileRemoved() {
         super.onTileRemoved()
+        Log.i(TAG, "tile ${tile.name} removed")
         QsTiles.setAdded(this, tile, false)
     }
 
     override fun onStartListening() {
         super.onStartListening()
+        Log.i(TAG, "tile ${tile.name} listening")
         QsTiles.setAdded(this, tile, true)
     }
 
